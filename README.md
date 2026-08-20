@@ -175,6 +175,18 @@ uv sync --extra viz
 uv run brbwarm dashboard --results results        # http://127.0.0.1:8050
 ```
 
+Per factor cell it draws every arm and seed against the analytic front, either
+on the three objective planes (the default, where distance to the front is not
+confounded by perspective) or as a rotatable 3D scatter. Play advances the
+generation automatically and loops at the end; the slider still works by hand.
+
+Axes are pinned across a cell's whole run, so playing it shows the population
+moving rather than the axes rescaling around it. The limits are quantile-clipped
+and always contain the front: a scattered initial population can sit several
+times further out than anything that follows, and letting those few points set
+the scale would squeeze everything worth seeing into a corner. Some early points
+therefore fall outside the view. Zooming survives the next frame.
+
 It reads only persisted artifacts, never runs anything, and tolerates a partial
 sweep, so it can be pointed at a run still in progress. The tree is read once at
 startup; restart it to pick up new cells.

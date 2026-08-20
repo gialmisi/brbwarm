@@ -8,6 +8,7 @@ running, or never run, are simply absent rather than an error.
 
 import json
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -108,6 +109,18 @@ def _as_int(value: object) -> int:
     return value
 
 
+@lru_cache(maxsize=64)
+def _read_objectives(path: Path) -> pl.DataFrame:
+    """Read and cache one run record's objective columns.
+
+    Playing a cell asks for the same records once per frame, so reading them
+    from disk every time makes playback stutter on exactly the long runs it is
+    most useful for. The frames are only ever filtered and selected from, never
+    mutated, so sharing one is safe.
+    """
+    return pl.read_parquet(path).select(*OBJECTIVE_COLUMNS, "generation")
+
+
 def load_objectives(run: Run) -> pl.DataFrame:
     """Load a run's objective vectors, generation by generation.
 
@@ -122,7 +135,7 @@ def load_objectives(run: Run) -> pl.DataFrame:
     """
     if not run.has_run_record():
         raise FileNotFoundError(f"No run record at {run.run_record_path}.")
-    return pl.read_parquet(run.run_record_path).select(*OBJECTIVE_COLUMNS, "generation")
+    return _read_objectives(run.run_record_path)
 
 
 def generation_range(run: Run) -> tuple[int, int]:
@@ -151,6 +164,67 @@ def objectives_at(run: Run, generation: int | None = None) -> np.ndarray:
     frame = load_objectives(run)
     wanted = _as_int(frame["generation"].max()) if generation is None else generation
     return frame.filter(pl.col("generation") == wanted).select(*OBJECTIVE_COLUMNS).to_numpy()
+
+
+def objective_bounds(
+    runs: list[Run],
+    front: np.ndarray | None = None,
+    quantile: float = 0.995,
+    margin: float = 0.04,
+) -> list[tuple[float, float]]:
+    """Return per-objective limits spanning every generation of every run.
+
+    Axes left to scale themselves redraw against different limits on every
+    frame, so a population that is converging appears to sit still while the
+    axes shrink around it. Fixing the limits across the whole run makes the
+    motion the thing that moves.
+
+    The limits are quantile-clipped rather than taken from the extremes. A
+    scattered initial population can sit several times further out than
+    anything that follows, and letting those few points set the scale would
+    squeeze the whole of the interesting behaviour into a corner. The front's
+    own extent is always included, so it is never clipped.
+
+    Args:
+        runs: The runs to be drawn together.
+        front: The front drawn alongside them, always inside the limits.
+        quantile: Upper quantile of the observed values to keep in view; the
+            matching lower quantile bounds the other end. ``1.0`` keeps
+            everything.
+        margin: Fraction of each span to add as padding.
+
+    Returns:
+        One ``(low, high)`` pair per objective. Empty if no run has a record.
+
+    Raises:
+        ValueError: If *quantile* is not in ``[0.5, 1]``.
+    """
+    if not 0.5 <= quantile <= 1.0:
+        raise ValueError(f"quantile must be in [0.5, 1], got {quantile}.")
+
+    blocks = [
+        load_objectives(run).select(*OBJECTIVE_COLUMNS).to_numpy()
+        for run in runs
+        if run.has_run_record()
+    ]
+    if not blocks:
+        return []
+
+    stacked = np.vstack(blocks)
+    low = np.quantile(stacked, 1.0 - quantile, axis=0)
+    high = np.quantile(stacked, quantile, axis=0)
+
+    if front is not None:
+        reference = np.asarray(front, dtype=float)
+        low = np.minimum(low, reference.min(axis=0))
+        high = np.maximum(high, reference.max(axis=0))
+
+    # A degenerate axis would collapse to a single line without this.
+    span = np.where(high > low, high - low, 1.0)
+    return [
+        (float(lo - margin * width), float(hi + margin * width))
+        for lo, hi, width in zip(low, high, span, strict=True)
+    ]
 
 
 def reference_front(
