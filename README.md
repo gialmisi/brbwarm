@@ -79,7 +79,9 @@ uv run snakemake --snakefile workflow/Snakefile --cores 4          # run
 uv run snakemake --snakefile workflow/Snakefile -n                 # plan only
 ```
 
-The grid is `config/config.yaml`. One job per stage per cell, where a cell is a
+The grid is `config/config.yaml`; pass `--configfile` to run a different one,
+such as the calibration sweep in `config/calibration.yaml`. One job per stage
+per cell, where a cell is a
 point of `(arm, factor cell, seed)`:
 
 ```
@@ -111,6 +113,33 @@ uv run brbwarm initial-population --config config/config.yaml \
 
 Seeds derive from `base_seed` by hashing the cell coordinates, so cells are
 independent and adding a factor to the grid does not renumber existing ones.
+
+## Calibration
+
+`config/calibration.yaml` sweeps the coupling weight, the problem size, and the
+budget horizon over the cold baseline alone, to locate a region where the effect
+would be measurable: cold start clearly short of the front at the horizon,
+neither converged, which leaves nothing to improve on, nor stalled, where both
+arms would be equally stuck.
+
+```sh
+uv run snakemake --snakefile workflow/Snakefile \
+    --configfile config/calibration.yaml --cores 8
+uv run brbwarm calibration-report \
+    --summary results/calibration/summary.parquet --out <dir>
+```
+
+The criterion lives in `brbwarm.metrics.calibration` rather than in the prose of
+a report, so a shortlist can be recomputed, and disagreed with, by changing
+`--converged-multiple` or `--stalled-improvement`.
+
+A configuration passed with `--configfile` is merged over the one the workflow
+declares, and the merged result is written to `<results_dir>/resolved_config.yaml`
+and handed to every job. So that file, not the one on the command line, records
+what a sweep actually ran with.
+
+Only the cold arm runs. Every other arm needs a prior, which does not exist yet;
+the pipeline refuses those arms rather than substituting something arbitrary.
 
 ## Two dependency modes
 

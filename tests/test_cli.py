@@ -54,6 +54,7 @@ def _run_cell(config_path, directory, arm="cold", seed=1):
     """Drive one cell through all three stages and return its artifact paths."""
     population = directory / "initial_population.npz"
     record = directory / "run_record.parquet"
+    provenance = directory / "run_provenance.json"
     metrics = directory / "metrics.json"
     assert main(["initial-population", *_cell_args(config_path, population, arm, seed)]) == 0
     assert (
@@ -63,12 +64,23 @@ def _run_cell(config_path, directory, arm="cold", seed=1):
                 *_cell_args(config_path, record, arm, seed),
                 "--initial-population",
                 str(population),
+                "--provenance",
+                str(provenance),
             ]
         )
         == 0
     )
     assert (
-        main(["metrics", *_cell_args(config_path, metrics, arm, seed), "--run-record", str(record)])
+        main(
+            [
+                "metrics",
+                *_cell_args(config_path, metrics, arm, seed),
+                "--run-record",
+                str(record),
+                "--provenance",
+                str(provenance),
+            ]
+        )
         == 0
     )
     return population, record, metrics
@@ -114,6 +126,8 @@ def test_a_population_built_for_another_arm_is_refused(config_path, tmp_path):
                 *_cell_args(config_path, tmp_path / "x.parquet", arm="warm"),
                 "--initial-population",
                 str(population),
+                "--provenance",
+                str(tmp_path / "x.json"),
             ]
         )
 
@@ -132,12 +146,36 @@ def test_summarise_collects_every_cell(config_path, tmp_path):
     assert summary["arm"].to_list() == ["cold", "cold", "warm", "warm"]
 
 
-def test_the_unwired_engine_says_so(config_path, tmp_path):
-    config_path.write_text(
+def _real_config(path):
+    """Write a configuration that runs the real problem and optimizer."""
+    path.write_text(
         yaml.safe_dump({**CONFIG, "emo": {**CONFIG["emo"], "engine": "desdeo"}}), encoding="utf-8"
     )
-    with pytest.raises(NotImplementedError, match="not wired up yet"):
-        main(["initial-population", *_cell_args(config_path, tmp_path / "x.npz")])
+    return path
+
+
+def test_an_arm_without_a_prior_refuses_to_run(config_path, tmp_path):
+    """Only the cold arm has a defined initial population so far."""
+    _real_config(config_path)
+    with pytest.raises(NotImplementedError, match="Arm 'warm' needs a prior"):
+        main(["initial-population", *_cell_args(config_path, tmp_path / "x.npz", arm="warm")])
+
+
+def test_the_real_engine_runs_a_cold_cell_end_to_end(config_path, tmp_path):
+    _real_config(config_path)
+    population, record, metrics = _run_cell(config_path, tmp_path)
+
+    array, provenance = load_initial_population(population)
+    assert provenance["source"] == "cold:latin-hypercube"
+    assert array.shape[1] == 4
+
+    computed = json.loads(metrics.read_text(encoding="utf-8"))
+    assert computed["algorithm"] == "nsga3"
+    assert computed["template"] == "Template1"
+    assert computed["generations"] == 3
+    assert len(computed["igd_trajectory"]) == 3
+    assert computed["igd_final"] > 0
+    assert pl.read_parquet(record)["generation"].min() == 1
 
 
 def test_no_subcommand_prints_help():

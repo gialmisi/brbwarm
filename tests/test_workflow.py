@@ -82,3 +82,43 @@ def _job_counts(output: str) -> dict[str, int]:
         if len(fields) == 2 and fields[1].isdigit():
             counts[fields[0]] = int(fields[1])
     return counts
+
+
+def test_the_rules_are_handed_the_resolved_configuration(tmp_path):
+    """A configuration passed on the command line must reach the CLI.
+
+    Snakemake merges a command-line configuration over the one the workflow
+    declares, and lists the command-line file *first* in ``workflow.configfiles``.
+    Handing a rule either file by position is therefore wrong; the workflow
+    writes the merged result out and passes that.
+    """
+    override = tmp_path / "override.yaml"
+    override.write_text(
+        yaml.safe_dump({"results_dir": str(tmp_path / "out"), "emo": {"engine": "desdeo"}}),
+        encoding="utf-8",
+    )
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "snakemake",
+            "--dry-run",
+            "--quiet",
+            "rules",
+            "--snakefile",
+            str(SNAKEFILE),
+            "--directory",
+            str(REPO),
+            "--configfile",
+            str(override),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=REPO,
+    )
+    assert completed.returncode == 0, completed.stderr
+
+    resolved = tmp_path / "out" / "resolved_config.yaml"
+    assert resolved.is_file(), "the workflow did not write the configuration it resolved"
+    assert yaml.safe_load(resolved.read_text())["emo"]["engine"] == "desdeo"

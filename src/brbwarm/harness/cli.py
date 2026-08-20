@@ -20,15 +20,21 @@ import polars as pl
 
 from brbwarm import __version__
 from brbwarm.config import ExperimentConfig, FactorCell
+from brbwarm.glue.emo import effective_population_size, run_emo
+from brbwarm.glue.problem_adapter import as_desdeo_problem
 from brbwarm.harness import placeholders
 from brbwarm.harness.artifacts import (
     load_initial_population,
+    load_metrics,
     load_run_record,
     save_initial_population,
     save_metrics,
     save_run_record,
 )
 from brbwarm.harness.seeds import rng
+from brbwarm.metrics import summarise_convergence
+from brbwarm.prior.initialization import cold_latin_hypercube
+from brbwarm.problem import ProblemFamily
 
 
 def _add_cell_arguments(parser: argparse.ArgumentParser) -> None:
@@ -74,8 +80,18 @@ def initial_population(args: argparse.Namespace) -> int:
             config.emo.population_size, cell.n, generator
         )
         provenance["source"] = "placeholder:uniform"
+    elif args.arm == "cold":
+        # Built at the size the algorithm will settle on rather than the size
+        # requested, so the first generation is under the same selection
+        # pressure as every later one.
+        size = effective_population_size(config.emo)
+        population = cold_latin_hypercube(size, cell.n, seed=int(generator.integers(2**32)))
+        provenance["source"] = "cold:latin-hypercube"
+        provenance["population_size"] = size
     else:
-        raise NotImplementedError(f"Engine {config.emo.engine!r} is not wired up yet.")
+        raise NotImplementedError(
+            f"Arm {args.arm!r} needs a prior, which is not implemented; only the cold arm runs."
+        )
 
     save_initial_population(args.out, population, provenance)
     return 0
@@ -98,7 +114,20 @@ def run(args: argparse.Namespace) -> int:
         record = placeholders.random_search(population, cell.budget, generator)
         provenance["algorithm"] = "placeholder:elitist-random-search"
     else:
-        raise NotImplementedError(f"Engine {config.emo.engine!r} is not wired up yet.")
+        family = ProblemFamily.from_cell(cell)
+        record, emo_provenance = run_emo(
+            problem=as_desdeo_problem(family),
+            initial_population=population,
+            emo_config=config.emo,
+            budget=cell.budget,
+            seed=int(generator.integers(2**32)),
+        )
+        provenance.update(emo_provenance)
+
+    # What actually ran is not always what was asked for (the realised
+    # population size and template are decided by the algorithm) so the record
+    # of it is persisted beside the run rather than re-derived downstream.
+    save_metrics(args.provenance, provenance)
 
     if population_provenance.get("arm") != args.arm:
         raise ValueError(
@@ -120,11 +149,13 @@ def metrics(args: argparse.Namespace) -> int:
     """
     config, cell, provenance = _coordinates(args)
     record = load_run_record(args.run_record)
+    provenance.update(load_metrics(args.provenance))
 
     if config.emo.engine == "placeholder":
         computed = placeholders.summarise(record)
     else:
-        raise NotImplementedError(f"Engine {config.emo.engine!r} is not wired up yet.")
+        front = ProblemFamily.from_cell(cell).analytic_front(config.reference_front_points)
+        computed = summarise_convergence(record, front)
 
     save_metrics(args.out, {**provenance, **cell.model_dump(by_alias=True), **computed})
     return 0
@@ -143,6 +174,44 @@ def summarise(args: argparse.Namespace) -> int:
     frame = pl.DataFrame(rows, infer_schema_length=None).sort("arm", "cell", "seed")
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     frame.write_parquet(args.out)
+    return 0
+
+
+def calibration_report(args: argparse.Namespace) -> int:
+    """Render a calibration sweep to a report with figures.
+
+    Args:
+        args: The sweep to read and the directory to write into.
+
+    Returns:
+        A process exit status.
+    """
+    from brbwarm.metrics.calibration import Criterion
+    from brbwarm.metrics.report import write_report
+
+    metrics = pl.read_parquet(args.summary)
+    criterion = Criterion(
+        converged_multiple=args.converged_multiple,
+        stalled_improvement=args.stalled_improvement,
+    )
+    path = write_report(
+        metrics,
+        Path(args.out),
+        criterion,
+        provenance={
+            "algorithm": sorted(set(metrics["algorithm"]))
+            if "algorithm" in metrics.columns
+            else "unknown",
+            "template": sorted(set(metrics["template"]))
+            if "template" in metrics.columns
+            else "unknown",
+            "population_size": sorted(set(metrics["population_size"]))
+            if "population_size" in metrics.columns
+            else "unknown",
+            "runs": metrics.height,
+        },
+    )
+    print(path)
     return 0
 
 
@@ -182,12 +251,18 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument(
         "--initial-population", required=True, type=Path, help="The population to start from."
     )
+    run_parser.add_argument(
+        "--provenance", required=True, type=Path, help="Where to record what actually ran."
+    )
     run_parser.set_defaults(handler=run)
 
     metrics_parser = subparsers.add_parser("metrics", help="Reduce a run record to metrics.")
     _add_cell_arguments(metrics_parser)
     metrics_parser.add_argument(
         "--run-record", required=True, type=Path, help="The run record to reduce."
+    )
+    metrics_parser.add_argument(
+        "--provenance", required=True, type=Path, help="What the run recorded about itself."
     )
     metrics_parser.set_defaults(handler=metrics)
 
@@ -197,6 +272,15 @@ def build_parser() -> argparse.ArgumentParser:
     summarise_parser.add_argument("--out", required=True, type=Path, help="Table to write.")
     summarise_parser.add_argument("--metrics", required=True, nargs="+", type=Path)
     summarise_parser.set_defaults(handler=summarise)
+
+    report_parser = subparsers.add_parser(
+        "calibration-report", help="Render a calibration sweep to a report with figures."
+    )
+    report_parser.add_argument("--summary", required=True, type=Path)
+    report_parser.add_argument("--out", required=True, type=Path)
+    report_parser.add_argument("--converged-multiple", default=2.0, type=float)
+    report_parser.add_argument("--stalled-improvement", default=0.05, type=float)
+    report_parser.set_defaults(handler=calibration_report)
 
     dashboard_parser = subparsers.add_parser(
         "dashboard", help="Serve an interactive view over a results tree."

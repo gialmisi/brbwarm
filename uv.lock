@@ -158,6 +158,7 @@ dependencies = [
 [package.optional-dependencies]
 viz = [
     { name = "dash" },
+    { name = "matplotlib" },
 ]
 
 [package.dev-dependencies]
@@ -177,6 +178,7 @@ requires-dist = [
     { name = "dash", marker = "extra == 'viz'", specifier = ">=4.4.1" },
     { name = "desdeo", editable = "../DESDEO" },
     { name = "desdeo-brb", editable = "../desdeo-brb" },
+    { name = "matplotlib", marker = "extra == 'viz'", specifier = ">=3.11.1" },
     { name = "numpy", specifier = ">=2.2,<2.4" },
     { name = "polars", specifier = ">=1.41" },
     { name = "pyarrow", specifier = ">=20.0.0" },

@@ -17,16 +17,28 @@ the whole grid.
 
 from pathlib import Path
 
+import yaml
+
 from brbwarm.config import ExperimentConfig
 
 
 configfile: "config/config.yaml"
 
 
-CONFIG_PATH = Path(workflow.configfiles[0]).resolve()
 EXPERIMENT = ExperimentConfig.model_validate(config)
 
 RESULTS = Path(config.get("results_dir", "results"))
+
+# The rules hand the CLI the configuration Snakemake resolved, written back out,
+# rather than one of the files it was assembled from. Passing a path out of
+# `workflow.configfiles` would be wrong whenever more than one is in play: a
+# configuration given on the command line is merged over the one the workflow
+# declares, and the merged result is what the DAG above was built from. Writing
+# it out also records exactly what a sweep ran with.
+RESOLVED_CONFIG = (RESULTS / "resolved_config.yaml").resolve()
+RESOLVED_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+RESOLVED_CONFIG.write_text(yaml.safe_dump(dict(config), sort_keys=True), encoding="utf-8")
+CONFIG_PATH = RESOLVED_CONFIG
 CELL_DIR = str(RESULTS / "{arm}" / "{cell}" / "seed-{seed}")
 
 
@@ -80,7 +92,8 @@ rule run_cell:
     input:
         initial_population=CELL_DIR + "/initial_population.npz",
     output:
-        CELL_DIR + "/run_record.parquet",
+        record=CELL_DIR + "/run_record.parquet",
+        provenance=CELL_DIR + "/run_provenance.json",
     params:
         config=CONFIG_PATH,
         engine=EXPERIMENT.emo.engine,
@@ -97,7 +110,8 @@ rule run_cell:
         " --cell {wildcards.cell}"
         " --seed {wildcards.seed}"
         " --initial-population {input.initial_population}"
-        " --out {output}"
+        " --provenance {output.provenance}"
+        " --out {output.record}"
         " > {log} 2>&1"
 
 
@@ -105,6 +119,7 @@ rule cell_metrics:
     """Reduce a run record to the metrics for this cell."""
     input:
         run_record=CELL_DIR + "/run_record.parquet",
+        provenance=CELL_DIR + "/run_provenance.json",
     output:
         CELL_DIR + "/metrics.json",
     params:
@@ -121,6 +136,7 @@ rule cell_metrics:
         " --cell {wildcards.cell}"
         " --seed {wildcards.seed}"
         " --run-record {input.run_record}"
+        " --provenance {input.provenance}"
         " --out {output}"
         " > {log} 2>&1"
 

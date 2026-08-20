@@ -148,6 +148,10 @@ class ExperimentConfig(BaseModel):
     seeds: list[int] = Field(min_length=1)
     factors: FactorGrid
     emo: EMOConfig = Field(default_factory=EMOConfig)
+    reference_front_points: int = Field(default=500, gt=0)
+    """How many points to place along the analytic front when using it as the
+    IGD reference set."""
+
     base_seed: int = 0
     """Root of the seed derivation tree; see :func:`brbwarm.harness.seeds.derive_seed`."""
 
