@@ -1,0 +1,23 @@
+# Pinned environment for runs whose outputs are intended for the paper.
+#
+# The two libraries resolve from git at a fixed commit, not from the editable
+# working copies used during development. Bump a SHA deliberately and re-run the
+# affected cells; never let a reported figure come from an unpinned resolution.
+#
+# Snakemake builds this only under `--use-conda`; without that flag the workflow
+# runs in the active development environment. Both modes are documented in the
+# README.
+name: brbwarm
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      # industrial-optimization-group/DESDEO @ master, v2.6.0
+      - git+https://github.com/industrial-optimization-group/DESDEO.git@140757b2e26d749b90cdef1ad765a85bc2c4ea2f
+      # gialmisi/desdeo-brb @ master, v1.0.1
+      - git+https://github.com/gialmisi/desdeo-brb.git@79e71031fa8b896d5cce8f9eae254e6e9f5e84b0
+      # This repository, so the `brbwarm` entry point the rules call exists.
+      # Relative to the directory holding this file.
+      - ../..

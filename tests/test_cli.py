@@ -1,0 +1,144 @@
+"""The stage commands chain into a full cell without an orchestrator."""
+
+import json
+
+import numpy as np
+import polars as pl
+import pytest
+import yaml
+
+from brbwarm.harness.artifacts import load_initial_population
+from brbwarm.harness.cli import main
+
+CONFIG = {
+    "arms": ["cold", "warm"],
+    "seeds": [1, 2],
+    "base_seed": 0,
+    "factors": {
+        "n": [4],
+        "k": [2],
+        "lambda": [0.1],
+        "epsilon": [0.01],
+        "quality": [1.0],
+        "coverage": [1.0],
+        "budget": [3],
+    },
+    "emo": {"engine": "placeholder", "algorithm": "nsga3", "population_size": 6},
+}
+CELL = "n-4_k-2_lam-0.1_epsilon-0.01_quality-1.0_coverage-1.0_budget-3"
+
+
+@pytest.fixture
+def config_path(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(CONFIG), encoding="utf-8")
+    return path
+
+
+def _cell_args(config_path, out, arm="cold", seed=1):
+    return [
+        "--config",
+        str(config_path),
+        "--arm",
+        arm,
+        "--cell",
+        CELL,
+        "--seed",
+        str(seed),
+        "--out",
+        str(out),
+    ]
+
+
+def _run_cell(config_path, directory, arm="cold", seed=1):
+    """Drive one cell through all three stages and return its artifact paths."""
+    population = directory / "initial_population.npz"
+    record = directory / "run_record.parquet"
+    metrics = directory / "metrics.json"
+    assert main(["initial-population", *_cell_args(config_path, population, arm, seed)]) == 0
+    assert (
+        main(
+            [
+                "run",
+                *_cell_args(config_path, record, arm, seed),
+                "--initial-population",
+                str(population),
+            ]
+        )
+        == 0
+    )
+    assert (
+        main(["metrics", *_cell_args(config_path, metrics, arm, seed), "--run-record", str(record)])
+        == 0
+    )
+    return population, record, metrics
+
+
+def test_a_cell_runs_end_to_end(config_path, tmp_path):
+    population, record, metrics = _run_cell(config_path, tmp_path)
+
+    array, provenance = load_initial_population(population)
+    assert array.shape == (6, 4)
+    assert provenance["arm"] == "cold"
+    assert provenance["cell"] == CELL
+
+    assert pl.read_parquet(record)["generation"].max() == 3
+
+    computed = json.loads(metrics.read_text(encoding="utf-8"))
+    assert computed["generations"] == 3
+    assert computed["lambda"] == 0.1
+    assert computed["engine"] == "placeholder"
+
+
+def test_a_cell_is_reproducible_in_isolation(config_path, tmp_path):
+    first = _run_cell(config_path, tmp_path / "a")[0]
+    second = _run_cell(config_path, tmp_path / "b")[0]
+    np.testing.assert_array_equal(
+        load_initial_population(first)[0], load_initial_population(second)[0]
+    )
+
+
+@pytest.mark.parametrize(("arm", "seed"), [("warm", 1), ("cold", 2)])
+def test_arms_and_seeds_get_distinct_populations(config_path, tmp_path, arm, seed):
+    baseline = load_initial_population(_run_cell(config_path, tmp_path / "base")[0])[0]
+    other = load_initial_population(_run_cell(config_path, tmp_path / "other", arm, seed)[0])[0]
+    assert not np.array_equal(baseline, other)
+
+
+def test_a_population_built_for_another_arm_is_refused(config_path, tmp_path):
+    population = _run_cell(config_path, tmp_path)[0]
+    with pytest.raises(ValueError, match="built for arm 'cold', not 'warm'"):
+        main(
+            [
+                "run",
+                *_cell_args(config_path, tmp_path / "x.parquet", arm="warm"),
+                "--initial-population",
+                str(population),
+            ]
+        )
+
+
+def test_summarise_collects_every_cell(config_path, tmp_path):
+    paths = [
+        _run_cell(config_path, tmp_path / f"{arm}-{seed}", arm, seed)[2]
+        for arm in ("cold", "warm")
+        for seed in (1, 2)
+    ]
+    out = tmp_path / "summary.parquet"
+    assert main(["summarise", "--out", str(out), "--metrics", *[str(p) for p in paths]]) == 0
+
+    summary = pl.read_parquet(out)
+    assert summary.height == 4
+    assert summary["arm"].to_list() == ["cold", "cold", "warm", "warm"]
+
+
+def test_the_unwired_engine_says_so(config_path, tmp_path):
+    config_path.write_text(
+        yaml.safe_dump({**CONFIG, "emo": {**CONFIG["emo"], "engine": "desdeo"}}), encoding="utf-8"
+    )
+    with pytest.raises(NotImplementedError, match="not wired up yet"):
+        main(["initial-population", *_cell_args(config_path, tmp_path / "x.npz")])
+
+
+def test_no_subcommand_prints_help():
+    assert main([]) == 1

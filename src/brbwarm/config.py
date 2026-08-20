@@ -8,7 +8,7 @@ cell identifier used as a Snakemake wildcard.
 
 import itertools
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Literal, Self
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -125,6 +125,11 @@ class EMOConfig(BaseModel):
     """Settings of the EMO run, identical across arms by the fairness invariant."""
 
     model_config = ConfigDict(extra="allow")
+
+    engine: Literal["placeholder", "desdeo"] = "desdeo"
+    """Which implementation runs a cell. ``desdeo`` is the real optimizer;
+    ``placeholder`` substitutes stand-ins for the problem, the search, and the
+    metric, and exists only to exercise the workflow itself."""
 
     algorithm: str = "nsga3"
     """Name of the DESDEO options factory to use, e.g. ``nsga3`` or ``rvea``."""

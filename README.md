@@ -43,7 +43,7 @@ Three sibling repositories, checked out next to each other:
 
 ```
 workspace/
-├── xlemoo-brb/     # this repo — depends on both libraries
+├── xlemoo-brb/     # this repo
 ├── DESDEO/         # evolutionary multiobjective optimization
 └── desdeo-brb/     # belief rule bases (standalone; does not depend on DESDEO)
 ```
@@ -71,3 +71,67 @@ uv run ruff check . && uv run mypy
 `uv sync` resolves `desdeo` and `desdeo-brb` from the sibling working copies via
 the `[tool.uv.sources]` entries in `pyproject.toml`, so local edits to either
 library take effect immediately.
+
+## Running the workflow
+
+```sh
+uv run snakemake --snakefile workflow/Snakefile --cores 4          # run
+uv run snakemake --snakefile workflow/Snakefile -n                 # plan only
+```
+
+The grid is `config/config.yaml`. One job per stage per cell, where a cell is a
+point of `(arm, factor cell, seed)`:
+
+```
+config.yaml
+  └─ results/{arm}/{cell}/seed-{seed}/initial_population.npz
+       └─ results/{arm}/{cell}/seed-{seed}/run_record.parquet
+            └─ results/{arm}/{cell}/seed-{seed}/metrics.json
+                 └─ results/summary.parquet
+```
+
+Each stage persists an explicit artifact, so a cell is reproducible in isolation
+and an incremental re-run recomputes only what changed. The `{cell}` component
+encodes every factor value and parses back into the cell that produced it, which
+is what makes a stale artifact traceable rather than merely stale.
+
+Per-cell settings reach a rule through `params` rather than as a file input.
+Editing one configuration value therefore invalidates only the jobs that read it:
+changing the algorithm re-runs the search and the metrics but leaves the initial
+populations alone, while adding a seed or widening a factor adds cells without
+disturbing the ones already computed.
+
+Rules contain no logic. Each shells out to one `brbwarm` subcommand, so the same
+cell can be reproduced from the shell:
+
+```sh
+uv run brbwarm initial-population --config config/config.yaml \
+    --arm cold --cell "$CELL" --seed 1 --out /tmp/init.npz
+```
+
+Seeds derive from `base_seed` by hashing the cell coordinates, so cells are
+independent and adding a factor to the grid does not renumber existing ones.
+
+## Two dependency modes
+
+Which mode a run used is not a detail, it decides whether the numbers are
+quotable.
+
+**Development (default).** `uv sync` installs `desdeo` and `desdeo-brb` as
+editable checkouts of the sibling working copies. Edits to either library take
+effect immediately, and the workflow runs in that environment. Convenient, and
+deliberately not reproducible: the resolved code is whatever is in those working
+trees right now, including uncommitted changes.
+
+**Reported runs.** Anything whose output is intended for the paper must resolve
+from pinned specifications. `workflow/envs/brbwarm.yaml` pins both libraries to
+full commit SHAs, and every rule declares it:
+
+```sh
+uv run snakemake --snakefile workflow/Snakefile --use-conda --cores 4
+```
+
+Bump a SHA deliberately and re-run the affected cells. Never let a reported
+figure come from an unpinned resolution, and never report a mixture of the two
+modes: delete `results/` and re-run rather than topping up pinned results with
+development ones.

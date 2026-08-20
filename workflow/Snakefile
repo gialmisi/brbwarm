@@ -1,0 +1,139 @@
+"""File-based DAG over the factor grid.
+
+One job per stage per cell, where a cell is a point of ``(arm, factor cell,
+seed)``:
+
+    config -> initial_population.npz -> run_record.parquet -> metrics.json
+
+Every stage persists an explicit artifact under a wildcard-keyed path, so a
+cell is re-runnable in isolation and an incremental re-run touches only what
+changed.
+
+Rules carry no logic: each shells out to one `brbwarm` subcommand. Per-cell
+settings travel as `params` rather than as a file input, so editing one value in
+the configuration invalidates only the jobs that actually read it, instead of
+the whole grid.
+"""
+
+from pathlib import Path
+
+from brbwarm.config import ExperimentConfig
+
+
+configfile: "config/config.yaml"
+
+
+CONFIG_PATH = Path(workflow.configfiles[0]).resolve()
+EXPERIMENT = ExperimentConfig.model_validate(config)
+
+RESULTS = Path(config.get("results_dir", "results"))
+CELL_DIR = str(RESULTS / "{arm}" / "{cell}" / "seed-{seed}")
+
+
+def cell_targets(filename):
+    """Expand *filename* across every (arm, factor cell, seed) of the grid."""
+    return expand(
+        str(RESULTS / "{arm}" / "{cell}" / "seed-{seed}" / filename),
+        arm=EXPERIMENT.arms,
+        cell=EXPERIMENT.cell_ids(),
+        seed=EXPERIMENT.seeds,
+    )
+
+
+wildcard_constraints:
+    arm="|".join(EXPERIMENT.arms),
+    cell="|".join(EXPERIMENT.cell_ids()),
+    seed=r"\d+",
+
+
+rule all:
+    input:
+        RESULTS / "summary.parquet",
+
+
+rule initial_population:
+    """Build the population a cell starts from. The only stage that varies by arm."""
+    output:
+        CELL_DIR + "/initial_population.npz",
+    params:
+        config=CONFIG_PATH,
+        # Named so a change to any of them re-runs this stage and nothing else.
+        engine=EXPERIMENT.emo.engine,
+        population_size=EXPERIMENT.emo.population_size,
+        base_seed=EXPERIMENT.base_seed,
+    log:
+        CELL_DIR + "/initial_population.log",
+    conda:
+        "envs/brbwarm.yaml"
+    shell:
+        "brbwarm initial-population"
+        " --config {params.config}"
+        " --arm {wildcards.arm}"
+        " --cell {wildcards.cell}"
+        " --seed {wildcards.seed}"
+        " --out {output}"
+        " > {log} 2>&1"
+
+
+rule run_cell:
+    """Run the search from the persisted initial population."""
+    input:
+        initial_population=CELL_DIR + "/initial_population.npz",
+    output:
+        CELL_DIR + "/run_record.parquet",
+    params:
+        config=CONFIG_PATH,
+        engine=EXPERIMENT.emo.engine,
+        algorithm=EXPERIMENT.emo.algorithm,
+        base_seed=EXPERIMENT.base_seed,
+    log:
+        CELL_DIR + "/run_record.log",
+    conda:
+        "envs/brbwarm.yaml"
+    shell:
+        "brbwarm run"
+        " --config {params.config}"
+        " --arm {wildcards.arm}"
+        " --cell {wildcards.cell}"
+        " --seed {wildcards.seed}"
+        " --initial-population {input.initial_population}"
+        " --out {output}"
+        " > {log} 2>&1"
+
+
+rule cell_metrics:
+    """Reduce a run record to the metrics for this cell."""
+    input:
+        run_record=CELL_DIR + "/run_record.parquet",
+    output:
+        CELL_DIR + "/metrics.json",
+    params:
+        config=CONFIG_PATH,
+        engine=EXPERIMENT.emo.engine,
+    log:
+        CELL_DIR + "/metrics.log",
+    conda:
+        "envs/brbwarm.yaml"
+    shell:
+        "brbwarm metrics"
+        " --config {params.config}"
+        " --arm {wildcards.arm}"
+        " --cell {wildcards.cell}"
+        " --seed {wildcards.seed}"
+        " --run-record {input.run_record}"
+        " --out {output}"
+        " > {log} 2>&1"
+
+
+rule summary:
+    """Collect every cell's metrics into one table."""
+    input:
+        metrics=cell_targets("metrics.json"),
+    output:
+        RESULTS / "summary.parquet",
+    log:
+        RESULTS / "summary.log",
+    conda:
+        "envs/brbwarm.yaml"
+    shell:
+        "brbwarm summarise --out {output} --metrics {input.metrics} > {log} 2>&1"

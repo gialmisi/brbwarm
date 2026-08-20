@@ -1,0 +1,36 @@
+# Toy configuration: two arms, one factor cell, two seeds.
+#
+# Every numerical setting below is a swept input. Nothing here is a constant in
+# the source, and the values are placeholders chosen to make the workflow cheap
+# to exercise: they are not calibrated and carry no claim about where the
+# effect is measurable.
+
+arms:
+  - cold
+  - warm
+
+seeds:
+  - 1
+  - 2
+
+# Root of the seed derivation tree. Each stage of each cell hashes its
+# coordinates against this, so cells are independent and reproducible alone.
+base_seed: 0
+
+# The Cartesian product of these lists is the factor grid.
+factors:
+  n: [5]            # decision variables
+  k: [3]            # jointly-constrained key variables
+  lambda: [0.1]     # weight of the coupling term
+  epsilon: [0.01]   # weight of the filler term
+  quality: [1.0]    # intended overlap of the prior with the efficient region
+  coverage: [1.0]   # fraction of key variables the prior addresses
+  budget: [10]      # budget horizon, in generations
+
+emo:
+  # `placeholder` substitutes stand-ins for the problem, the search, and the
+  # metric. It exercises the workflow without doing any science. Switch to
+  # `desdeo` once the real problem family and optimizer are wired in.
+  engine: placeholder
+  algorithm: nsga3
+  population_size: 20
