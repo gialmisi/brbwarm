@@ -6,5 +6,6 @@ exclusively here.
 """
 
 from brbwarm.glue.population import frame_to_population, population_to_frame
+from brbwarm.glue.problem_adapter import as_desdeo_problem
 
-__all__ = ["frame_to_population", "population_to_frame"]
+__all__ = ["as_desdeo_problem", "frame_to_population", "population_to_frame"]

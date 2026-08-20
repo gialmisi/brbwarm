@@ -1,0 +1,13 @@
+# Parameter combinations the problem module is tested across.
+#
+# Kept in configuration rather than in the test bodies so the properties are
+# asserted over a matrix, not over one setting that happens to work. The
+# quality, coverage, and budget entries are inert here; they belong to the
+# factor-cell schema but say nothing about the problem itself.
+n: [3, 6, 12]
+k: [2, 3]
+lambda: [0.0, 2.0]   # 0 leaves the coupling inert, exercising the degenerate case
+epsilon: [0.0, 0.05]
+quality: [1.0]
+coverage: [1.0]
+budget: [1]

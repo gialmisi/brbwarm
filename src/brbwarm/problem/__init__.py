@@ -1,6 +1,10 @@
-"""The tunable three-objective problem family and its analytic ground truth.
+"""The tunable three-objective family and its analytic ground truth.
 
-This problem family is intended for use in controlled experiments.
+Everything here is a plain callable over numpy arrays; wrapping into a DESDEO
+problem lives in `brbwarm.glue.problem_adapter`.
 """
 
-__all__: list[str] = []
+from brbwarm.problem.family import ProblemFamily
+from brbwarm.problem.oracle import Cell, classify, enumerate_cells, referential_anchoring
+
+__all__ = ["Cell", "ProblemFamily", "classify", "enumerate_cells", "referential_anchoring"]
