@@ -135,3 +135,26 @@ Bump a SHA deliberately and re-run the affected cells. Never let a reported
 figure come from an unpinned resolution, and never report a mixture of the two
 modes: delete `results/` and re-run rather than topping up pinned results with
 development ones.
+
+## Dashboard
+
+An interactive view over a results tree, for inspecting where a population sits
+relative to the front it is chasing and how fast each arm got there:
+
+```sh
+uv sync --extra viz
+uv run brbwarm dashboard --results results        # http://127.0.0.1:8050
+```
+
+It reads only persisted artifacts, never runs anything, and tolerates a partial
+sweep, so it can be pointed at a run still in progress. The tree is read once at
+startup; restart it to pick up new cells.
+
+The analytic front is overlaid only on runs the stand-in engine did not produce.
+A placeholder run optimizes a different function, so drawing the front beside it
+would invite a comparison that means nothing; the panel title says when the
+overlay has been withheld.
+
+`brbwarm.dashboard.data` carries no Dash or Plotly dependency and can be used on
+its own from a notebook to load runs, metrics, and per-generation objective
+vectors.

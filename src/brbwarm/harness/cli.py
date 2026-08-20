@@ -146,6 +146,21 @@ def summarise(args: argparse.Namespace) -> int:
     return 0
 
 
+def dashboard(args: argparse.Namespace) -> int:
+    """Serve the interactive view over a results tree.
+
+    Args:
+        args: The results tree to read and where to bind.
+
+    Returns:
+        A process exit status.
+    """
+    from brbwarm.dashboard.app import serve
+
+    serve(args.results, host=args.host, port=args.port)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Return the top-level argument parser.
 
@@ -182,6 +197,14 @@ def build_parser() -> argparse.ArgumentParser:
     summarise_parser.add_argument("--out", required=True, type=Path, help="Table to write.")
     summarise_parser.add_argument("--metrics", required=True, nargs="+", type=Path)
     summarise_parser.set_defaults(handler=summarise)
+
+    dashboard_parser = subparsers.add_parser(
+        "dashboard", help="Serve an interactive view over a results tree."
+    )
+    dashboard_parser.add_argument("--results", default=Path("results"), type=Path)
+    dashboard_parser.add_argument("--host", default="127.0.0.1")
+    dashboard_parser.add_argument("--port", default=8050, type=int)
+    dashboard_parser.set_defaults(handler=dashboard)
 
     return parser
 

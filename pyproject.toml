@@ -21,6 +21,11 @@ dependencies = [
 [project.scripts]
 brbwarm = "brbwarm.harness.cli:main"
 
+[project.optional-dependencies]
+viz = [
+    "dash>=4.4.1",
+]
+
 [dependency-groups]
 dev = [
     "hypothesis>=6.100",
@@ -76,5 +81,5 @@ warn_unused_ignores = true
 warn_redundant_casts = true
 
 [[tool.mypy.overrides]]
-module = ["desdeo.*", "desdeo_brb.*", "scipy.*"]
+module = ["dash.*", "desdeo.*", "desdeo_brb.*", "plotly.*", "scipy.*"]
 ignore_missing_imports = true
