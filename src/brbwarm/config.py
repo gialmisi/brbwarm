@@ -1,0 +1,175 @@
+"""Configuration schema for the experiments.
+
+Every numerical setting of the study:``n``, ``K``, ``lambda``, ``epsilon``,
+population size, budget, is a derived input instead of being hardcoded. This
+module defines the schema of these settings, where they are read from, and the
+cell identifier used as a Snakemake wildcard.
+"""
+
+import itertools
+from pathlib import Path
+from typing import Any, Self
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+# Separator between ``key-value`` pairs inside a cell identifier.
+_PAIR_SEP = "_"
+# Separator between a factor name and its value inside a cell identifier.
+_KV_SEP = "-"
+# Field order used when building and parsing a cell identifier. Module-level
+# rather than a class attribute: pydantic claims leading-underscore names.
+_ID_FIELDS = ("n", "k", "lam", "epsilon", "quality", "coverage", "budget")
+
+
+class FactorCell(BaseModel):
+    """One point of the factor grid.
+
+    A cell fixes the problem difficulty, the prior's quality and coverage, and
+    the budget horizon. It says nothing about the arm or the seed: those are
+    separate wildcards, so the same cell is shared by every arm and repetition.
+
+    Attributes:
+        n: Number of decision variables.
+        k: Number of jointly-constrained key variables.
+        lam: Weight of the coupling term ``D(x)``. Serialised as ``lambda``.
+        epsilon: Weight of the filler term ``Q(x)``.
+        quality: Prior quality, the intended overlap with the oracle's efficient
+            cells, in ``[0, 1]``.
+        coverage: Prior coverage, the fraction of key variables the prior
+            addresses, in ``[0, 1]``.
+        budget: Budget horizon in generations.
+    """
+
+    model_config = ConfigDict(populate_by_name=True, frozen=True)
+
+    n: int = Field(gt=0)
+    k: int = Field(gt=0)
+    lam: float = Field(ge=0.0, alias="lambda")
+    epsilon: float = Field(ge=0.0)
+    quality: float = Field(ge=0.0, le=1.0)
+    coverage: float = Field(ge=0.0, le=1.0)
+    budget: int = Field(gt=0)
+
+    @property
+    def cell_id(self) -> str:
+        """Return the filesystem-safe, round-trippable identifier of this cell.
+
+        Example: ``n-5_k-3_lam-0.1_epsilon-0.01_quality-1.0_coverage-1.0_budget-100``.
+        """
+        parts = [f"{name}{_KV_SEP}{getattr(self, name)!s}" for name in _ID_FIELDS]
+        return _PAIR_SEP.join(parts)
+
+    @classmethod
+    def from_cell_id(cls, cell_id: str) -> Self:
+        """Reconstruct a cell from its identifier.
+
+        Args:
+            cell_id: An identifier previously produced by :attr:`cell_id`.
+
+        Returns:
+            The reconstructed cell.
+
+        Raises:
+            ValueError: If *cell_id* is malformed or names unknown factors.
+        """
+        values: dict[str, Any] = {}
+        for part in cell_id.split(_PAIR_SEP):
+            name, sep, raw = part.partition(_KV_SEP)
+            if not sep:
+                raise ValueError(f"Malformed cell id segment {part!r} in {cell_id!r}.")
+            values[name] = raw
+        if set(values) != set(_ID_FIELDS):
+            missing = set(_ID_FIELDS) - set(values)
+            extra = set(values) - set(_ID_FIELDS)
+            raise ValueError(
+                f"Cell id {cell_id!r} has missing={sorted(missing)} extra={sorted(extra)}."
+            )
+        return cls.model_validate(values)
+
+    def __str__(self) -> str:
+        """Return the cell identifier."""
+        return self.cell_id
+
+
+class FactorGrid(BaseModel):
+    """The swept values of every factor, expanded to a full Cartesian grid."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    n: list[int]
+    k: list[int]
+    lam: list[float] = Field(alias="lambda")
+    epsilon: list[float]
+    quality: list[float]
+    coverage: list[float]
+    budget: list[int]
+
+    @field_validator("n", "k", "lam", "epsilon", "quality", "coverage", "budget")
+    @classmethod
+    def _non_empty(cls, value: list[Any]) -> list[Any]:
+        if not value:
+            raise ValueError("Every factor must list at least one value.")
+        return value
+
+    def cells(self) -> list[FactorCell]:
+        """Expand the grid into every factor cell, in a deterministic order."""
+        names = ("n", "k", "lam", "epsilon", "quality", "coverage", "budget")
+        return [
+            FactorCell(**dict(zip(names, combo, strict=True)))
+            for combo in itertools.product(*(getattr(self, name) for name in names))
+        ]
+
+
+class EMOConfig(BaseModel):
+    """Settings of the EMO run, identical across arms by the fairness invariant."""
+
+    model_config = ConfigDict(extra="allow")
+
+    algorithm: str = "nsga3"
+    """Name of the DESDEO options factory to use, e.g. ``nsga3`` or ``rvea``."""
+
+    population_size: int = Field(default=100, gt=0)
+    """Population size. Drives both the supplied initial population and, where
+    the algorithm couples them, the reference-vector count."""
+
+
+class ExperimentConfig(BaseModel):
+    """Top-level configuration: the arms, the factor grid, the seeds, the EMO."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    arms: list[str] = Field(min_length=1)
+    seeds: list[int] = Field(min_length=1)
+    factors: FactorGrid
+    emo: EMOConfig = Field(default_factory=EMOConfig)
+    base_seed: int = 0
+    """Root of the seed derivation tree; see :func:`brbwarm.harness.seeds.derive_seed`."""
+
+    @field_validator("arms", "seeds")
+    @classmethod
+    def _unique(cls, value: list[Any]) -> list[Any]:
+        if len(set(value)) != len(value):
+            raise ValueError("Entries must be unique.")
+        return value
+
+    @classmethod
+    def from_yaml(cls, path: str | Path) -> Self:
+        """Load a configuration from a YAML file.
+
+        Args:
+            path: Path to the YAML file.
+
+        Returns:
+            The parsed configuration.
+        """
+        with Path(path).open(encoding="utf-8") as handle:
+            return cls.model_validate(yaml.safe_load(handle))
+
+    def cells(self) -> list[FactorCell]:
+        """Return every factor cell of the grid."""
+        return self.factors.cells()
+
+    def cell_ids(self) -> list[str]:
+        """Return the identifier of every factor cell of the grid."""
+        return [cell.cell_id for cell in self.cells()]
