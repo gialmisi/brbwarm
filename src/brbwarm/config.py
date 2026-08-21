@@ -168,6 +168,9 @@ class ExperimentConfig(BaseModel):
     """How many points to place along the analytic front when using it as the
     IGD reference set."""
 
+    hypervolume_reference: float = Field(default=1.1, ge=1.0)
+    """Every component of the hypervolume reference point."""
+
     base_seed: int = 0
     """Root of the seed derivation tree; see :func:`brbwarm.harness.seeds.derive_seed`."""
 
