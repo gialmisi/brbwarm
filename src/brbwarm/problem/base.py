@@ -61,14 +61,15 @@ class ReferentialProblem(ABC):
     """Number of key variables, the ones a prior may comment on."""
 
     @property
-    @abstractmethod
     def free_variables(self) -> tuple[int, ...]:
         """Return the key variables that place a solution along the front.
 
         Fixing them selects a trade-off rather than moving toward or away from
         the front, so a prior silent about them says only that a region is near
-        the efficient set, not where on it.
+        the efficient set, not where on it. Because they carry that much, a prior
+        is always made to comment on them first.
         """
+        return ()
 
     @property
     def key_variables(self) -> tuple[int, ...]:

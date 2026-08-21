@@ -7,6 +7,7 @@ from brbwarm.metrics import igd_at, score_prior
 from brbwarm.prior.brb import BRBPrior
 from brbwarm.prior.sources import ARMS, PRIOR_ARMS, addressed_variables, simulated_prior
 from brbwarm.problem import ProblemFamily
+from brbwarm.problem.base import ReferentialProblem
 
 FAMILY = ProblemFamily(n=10, k=8, lam=8.0, epsilon=0.01)
 FRONT = FAMILY.analytic_front(300)
@@ -168,3 +169,71 @@ def test_a_cell_the_prior_gets_wrong_is_described_attractively():
         asserted = tuple(next(iter(c)) for c in rule.consequents)
         assert asserted in attractive
         assert asserted != FAMILY.cell_to_true_tuple(cell)
+
+
+class _Unstructured(ReferentialProblem):
+    """A stand-in for a problem nobody constructed: no free variable to point at.
+
+    Only what `addressed_variables` reads is implemented; the rest would be
+    supplied by a real problem and is not exercised here.
+    """
+
+    def __init__(self, n: int, k: int) -> None:
+        self.n = n
+        self.k = k
+
+    def evaluate(self, x):
+        raise NotImplementedError
+
+    def analytic_front(self, num_points):
+        raise NotImplementedError
+
+    def analytic_pareto_set(self, num_points):
+        raise NotImplementedError
+
+    def efficient_cells(self):
+        raise NotImplementedError
+
+    def distance_to_efficient_set(self, x):
+        raise NotImplementedError
+
+    def desdeo_problem(self):
+        raise NotImplementedError
+
+
+def test_a_problem_may_have_no_free_variable():
+    """The default, since only a constructed problem has one to name."""
+    assert _Unstructured(n=8, k=6).free_variables == ()
+    assert _Unstructured(n=8, k=6).slaved_variables == (0, 1, 2, 3, 4, 5)
+
+
+@pytest.mark.parametrize("addressed", [1, 3, 6])
+def test_without_one_the_subset_is_drawn_from_every_key_variable(addressed):
+    family = _Unstructured(n=8, k=6)
+    chosen = addressed_variables(family, addressed, np.random.default_rng(0))
+    assert len(chosen) == addressed
+    assert set(chosen) <= set(family.key_variables)
+    assert list(chosen) == sorted(chosen)
+
+
+def test_without_one_no_variable_is_privileged():
+    """The needle always names x_1 first; here nothing is singled out."""
+    family = _Unstructured(n=8, k=6)
+    seen = {addressed_variables(family, 2, np.random.default_rng(seed))[0] for seed in range(40)}
+    assert len(seen) > 1
+
+
+def test_the_choice_is_reproducible_under_its_seed():
+    family = _Unstructured(n=8, k=6)
+    first = addressed_variables(family, 3, np.random.default_rng(7))
+    assert first == addressed_variables(family, 3, np.random.default_rng(7))
+
+
+def test_a_free_variable_is_still_privileged_where_one_exists():
+    """The needle and DTLZ2 keep the behaviour they had."""
+    assert simulated_prior(FAMILY, "warm", addressed=1, seed=1).addressed_variables == (0,)
+
+    from brbwarm.problem.dtlz2 import DTLZ2Family
+
+    dtlz2 = DTLZ2Family(n=10, k=8)
+    assert addressed_variables(dtlz2, 2, np.random.default_rng(0)) == (0, 1)

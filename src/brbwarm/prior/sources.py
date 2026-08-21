@@ -43,9 +43,10 @@ def addressed_variables(
         rng: Seeded generator.
 
     Returns:
-        Variable indices, ascending. The free variable is always included: it is
-        what places a region along the front, so a rule silent about it says only
-        that the region is near the needle, not where on it.
+        Variable indices, ascending. Any free variables are always included,
+        since they are what place a region along the front. A problem with none,
+        which is the ordinary case for one that was not constructed, leaves
+        every key variable equally eligible, and the subset is drawn at random.
 
     Raises:
         ValueError: If *addressed* is outside ``[1, k]``.
@@ -53,8 +54,9 @@ def addressed_variables(
     if not 1 <= addressed <= family.k:
         raise ValueError(f"addressed must be in [1, {family.k}], got {addressed}.")
 
-    # The free variables come first. They place a region along the front, so a
+    # Any free variables come first. They place a region along the front, so a
     # prior silent about them says only that a region is near the efficient set.
+    # With none, the loop below simply draws from every key variable.
     free = list(family.free_variables)
     if addressed <= len(free):
         return tuple(sorted(free[:addressed]))
