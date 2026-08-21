@@ -164,3 +164,47 @@ def test_the_problem_and_optimizer_are_part_of_the_artifact_path(tmp_path):
     counts = _job_counts(completed.stdout)
     # One set of runs per optimizer, not one set shared between them.
     assert counts["initial_population"] == 2 * expected
+
+
+def test_a_target_size_is_resolved_to_the_lattice_even_without_one(tmp_path):
+    """The size follows from the study, not from which optimizers are present.
+
+    NSGA-II would accept 100, but a sweep of it alone must still land where a
+    sweep of NSGA-III alone lands, or the two could never be compared.
+    """
+    override = tmp_path / "override.yaml"
+    override.write_text(
+        yaml.safe_dump(
+            {
+                "results_dir": str(tmp_path / "out"),
+                # nsga2 takes the size as given; the reference-vector methods
+                # realise only certain counts.
+                "algorithms": ["nsga2"],
+                "emo": {"engine": "desdeo", "population_size": 100},
+            }
+        ),
+        encoding="utf-8",
+    )
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "snakemake",
+            "--dry-run",
+            "--quiet",
+            "rules",
+            "--snakefile",
+            str(SNAKEFILE),
+            "--directory",
+            str(REPO),
+            "--configfile",
+            str(override),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=REPO,
+    )
+    assert completed.returncode == 0, completed.stderr
+    # 105 is nearer to 100 than 91 is, and every algorithm realises it exactly.
+    assert "using 105" in completed.stdout + completed.stderr

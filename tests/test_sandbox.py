@@ -186,3 +186,29 @@ def test_running_from_the_interface_produces_curves_and_plots():
     assert not app.exception
     # Initial population, convergence, and final population.
     assert len(app.get("plotly_chart")) == 3
+
+
+def test_an_objective_can_be_left_uncommented():
+    """A comment naming f_1 and f_2 says nothing at all about f_3."""
+    rows = [
+        {
+            "x_1": "low",
+            "x_2": model.SILENT,
+            "x_3": model.SILENT,
+            "x_4": model.SILENT,
+            "f_1": "low",
+            "f_2": "medium",
+            "f_3": model.SILENT,
+            "weight": 1.0,
+        }
+    ]
+    rule_set = model.rule_set_from_rows(rows, FAMILY)
+    rule = rule_set.rules[0]
+    assert rule.consequents[2] == {}
+    assert rule.ignorance(2) == pytest.approx(1.0)
+    assert rule.ignorance(0) == pytest.approx(0.0)
+
+
+def test_silence_is_offered_for_consequents_as_well_as_antecedents():
+    assert model.SILENT in model.CONSEQUENT_CHOICES
+    assert model.SILENT in model.ANTECEDENT_CHOICES

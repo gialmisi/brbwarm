@@ -19,8 +19,11 @@ from pathlib import Path
 
 import yaml
 
+from snakemake.exceptions import WorkflowError
+
 from brbwarm.config import ExperimentConfig
-from brbwarm.glue.emo import effective_population_size
+from brbwarm.glue.emo import effective_population_size, nearest_lattice_size
+from brbwarm.problem.family import N_OBJECTIVES
 
 
 configfile: "config/config.yaml"
@@ -44,14 +47,34 @@ CONFIG_PATH = RESOLVED_CONFIG
 # The size the algorithm settles on, which is not always the size requested.
 # Derived once here rather than in every job: it is the same for every cell,
 # and deriving it costs a DESDEO import of nearly three seconds.
-POPULATION_SIZES = {
-    name: (
-        EXPERIMENT.emo.population_size
-        if EXPERIMENT.emo.engine == "placeholder"
-        else effective_population_size(name, EXPERIMENT.emo.population_size)
-    )
-    for name in EXPERIMENT.algorithms
-}
+if EXPERIMENT.emo.engine == "placeholder":
+    POPULATION_SIZE = EXPERIMENT.emo.population_size
+else:
+    # The size every optimizer runs at, whichever are swept here. Held to the
+    # lattice even for methods that would accept any size, so that two runs are
+    # always on the same evaluation budget; including runs made separately,
+    # which a size chosen from the algorithms present would not guarantee.
+    POPULATION_SIZE = nearest_lattice_size(EXPERIMENT.emo.population_size, N_OBJECTIVES)
+    if POPULATION_SIZE != EXPERIMENT.emo.population_size:
+        logger.info(
+            f"Population size {EXPERIMENT.emo.population_size} is not one a simplex lattice "
+            f"over {N_OBJECTIVES} objectives realises; using {POPULATION_SIZE}, the nearest "
+            f"that is. Every optimizer runs at that size, so equal generations remain equal "
+            f"evaluations."
+        )
+
+    realised = {
+        name: effective_population_size(name, POPULATION_SIZE)
+        for name in EXPERIMENT.algorithms
+    }
+    if set(realised.values()) != {POPULATION_SIZE}:
+        detail = ", ".join(f"{name}={size}" for name, size in sorted(realised.items()))
+        raise WorkflowError(
+            f"No single population size suits every algorithm swept here ({detail}). "
+            f"Sweep them in separate runs."
+        )
+
+
 # The problem and the optimizer are part of the path, not merely of the
 # parameters. Two problems, or two optimizers, over the same grid are two sets
 # of results; keyed only by cell they would overwrite one another silently.
@@ -91,7 +114,7 @@ rule initial_population:
         config=CONFIG_PATH,
         # Named so a change to any of them re-runs this stage and nothing else.
         engine=EXPERIMENT.emo.engine,
-        population_size=lambda wildcards: POPULATION_SIZES[wildcards.algorithm],
+        population_size=POPULATION_SIZE,
         base_seed=EXPERIMENT.base_seed,
     log:
         CELL_DIR + "/initial_population.log",

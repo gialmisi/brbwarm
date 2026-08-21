@@ -31,6 +31,10 @@ from brbwarm.prior.rules import Referential, RuleSet
 # A referential pattern, keyed by the variable it constrains.
 Cell = tuple[tuple[int, Referential], ...]
 
+# Belief mass unassigned above which a rule counts as making no claim at all
+# about an objective, as opposed to a claim held with less confidence.
+TOTAL_IGNORANCE = 1.0 - 1e-9
+
 # How a variable is drawn inside its referential band.
 UNIFORM = "uniform"
 PEAKED = "peaked"
@@ -188,6 +192,15 @@ class BRBPrior:
         inputs = self._representative_inputs()
         return np.stack([model.predict_values(inputs) for model in self.models], axis=1)
 
+    def silent_objectives(self) -> np.ndarray:
+        """Return which cells make no claim at all about which objectives.
+
+        Returns:
+            Boolean array of shape ``(n_cells, n_objectives)``, true where a rule
+            left an objective's belief entirely unassigned.
+        """
+        return np.asarray(self.ignorance >= TOTAL_IGNORANCE)
+
     def believed_efficient_cells(self) -> tuple[Cell, ...]:
         """Return the cells the rule base believes efficient.
 
@@ -195,24 +208,44 @@ class BRBPrior:
         over the authored consequents directly, so what is scored is what the
         rule base as a whole says rather than what any one rule asserts.
 
+        Two cells are compared only on the objectives **both** speak about. An
+        expert who says "when x_1 is low, f_1 is low and f_2 is medium" has said
+        nothing about f_3, and a prediction there would be an artefact of
+        normalising an empty belief distribution rather than a claim: it reads as
+        "medium" while meaning "unknown". Condemning a region on a number nobody
+        supplied, or using such a number to condemn another region, would put
+        weight on silence. A cell that speaks about nothing is therefore never
+        dominated, with no grounds given, there are none to exclude it on,
+        which is also what makes a wholly ignorant prior sample uniformly.
+
         Returns:
             The non-dominated cells, in authored order.
         """
         predicted = self.predicted_objectives()
+        silent = self.silent_objectives()
         cells = self.cells()
+
         efficient = []
         for index, cell in enumerate(cells):
-            others = np.delete(predicted, index, axis=0)
-            if others.size == 0:
-                efficient.append(cell)
-                continue
-            dominated = np.any(
-                np.all(others <= predicted[index] + 1e-12, axis=1)
-                & np.any(others < predicted[index] - 1e-12, axis=1)
-            )
-            if not dominated:
+            if not self._is_dominated(index, predicted, silent):
                 efficient.append(cell)
         return tuple(efficient)
+
+    @staticmethod
+    def _is_dominated(index: int, predicted: np.ndarray, silent: np.ndarray) -> bool:
+        """Return whether some other cell dominates the one at *index*."""
+        for other in range(len(predicted)):
+            if other == index:
+                continue
+            shared = ~silent[index] & ~silent[other]
+            if not shared.any():
+                # Nothing the two both speak about, so neither can outrank the other.
+                continue
+            here = predicted[index][shared]
+            there = predicted[other][shared]
+            if np.all(there <= here + 1e-12) and np.any(there < here - 1e-12):
+                return True
+        return False
 
     def sample(self, count: int, seed: int, within_cell: str = UNIFORM) -> np.ndarray:
         """Draw decision vectors from the believed-efficient region.

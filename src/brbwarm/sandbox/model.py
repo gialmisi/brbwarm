@@ -24,8 +24,10 @@ SILENT = "-"
 # Choices offered for an antecedent cell.
 ANTECEDENT_CHOICES = (SILENT, *(value.value for value in Referential))
 
-# Choices offered for a consequent cell.
-CONSEQUENT_CHOICES = tuple(value.value for value in Referential)
+# Choices offered for a consequent cell. An expert may comment on some
+# objectives and not others  ("when x_1 is low, f_1 is low and f_2 is medium"
+# says nothing about f_3) so silence is offered here too.
+CONSEQUENT_CHOICES = (SILENT, *(value.value for value in Referential))
 
 # Labels of the two populations the sandbox compares.
 WARM = "warm (your rules)"
@@ -152,7 +154,10 @@ def rule_set_from_rows(rows: list[dict[str, Any]], family: ProblemFamily) -> Rul
             raise ValueError(
                 f"Rule {position} comments on no variable. Set at least one, or delete the row."
             )
-        consequents = [{Referential(row[name]): 1.0} for name in objective_names()]
+        consequents: list[dict[Referential, float]] = [
+            {} if str(row.get(name, SILENT)) == SILENT else {Referential(row[name]): 1.0}
+            for name in objective_names()
+        ]
         # An empty cell means "unweighted"; a zero is a mistake worth reporting,
         # so the two cases are separated rather than both falling back to one.
         raw = row.get("weight", 1.0)

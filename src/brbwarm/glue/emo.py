@@ -13,6 +13,7 @@ would be missing the point that the arms actually differ at.
 """
 
 from collections.abc import Callable
+from math import comb
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -24,10 +25,80 @@ from brbwarm.glue.population import population_to_frame, variable_symbols
 if TYPE_CHECKING:
     from desdeo.problem import Problem
 
-#: Algorithm used when the configuration does not name one. NSGA-III is the
-#: standard front-approximating template, and the one DESDEO's own defaults
-#: treat as the reference implementation for three objectives.
 DEFAULT_ALGORITHM = "nsga3"
+
+
+def uses_reference_vectors(algorithm: str) -> bool:
+    """Return whether *algorithm* carries its population in reference vectors.
+
+    Args:
+        algorithm: Name of the optimizer.
+
+    Returns:
+        True when the algorithm's selection is driven by reference vectors, and
+        so cannot take an arbitrary population size.
+    """
+    options = _options_factory(algorithm or DEFAULT_ALGORITHM)()
+    return getattr(options.template.selection, "reference_vector_options", None) is not None
+
+
+def lattice_population_sizes(n_objectives: int, upper: int) -> list[int]:
+    """Return every population size a simplex lattice realises, up to *upper*.
+
+    Args:
+        n_objectives: Number of objectives.
+        upper: Largest size to consider; the first size at or above it is the
+            last returned, so a target can always be bracketed.
+
+    Returns:
+        The realisable sizes, ascending.
+
+    Raises:
+        ValueError: If *n_objectives* is below two or *upper* is not positive.
+    """
+    if n_objectives < 2:
+        raise ValueError(f"n_objectives must be at least 2, got {n_objectives}.")
+    if upper <= 0:
+        raise ValueError(f"upper must be positive, got {upper}.")
+
+    sizes = []
+    resolution = 1
+    while True:
+        # The count a simplex lattice of this resolution produces, matching
+        # what DESDEO's create_simplex builds.
+        size = comb(resolution + n_objectives - 1, n_objectives - 1)
+        sizes.append(size)
+        if size >= upper:
+            return sizes
+        resolution += 1
+
+
+def nearest_lattice_size(target: int, n_objectives: int = 3) -> int:
+    """Return the population size to run every optimizer at.
+
+    Reference-vector methods carry their population in their reference vectors
+    and so realise only the counts a simplex lattice produces. Methods without
+    reference vectors take any size, but they are held to the lattice too: a
+    size chosen per algorithm would leave two runs on different evaluation
+    budgets, and comparing them at equal generations would be meaningless. The
+    size is a property of the study  (of how many objectives it has and what
+    population it wants) not of whichever optimizer happens to be running, so
+    it also holds across sweeps run separately.
+
+    Rounding down would be the obvious way to land on the lattice, but it can
+    fall much further from the target than rounding up: over three objectives a
+    request of 100 sits between 91 and 105, and 105 is the nearer. Ties go to
+    the larger, which covers the front more finely.
+
+    Args:
+        target: The population size wanted.
+        n_objectives: Number of objectives.
+
+    Returns:
+        The nearest size a simplex lattice realises.
+    """
+    sizes = lattice_population_sizes(n_objectives, target)
+    return min(sizes, key=lambda size: (abs(size - target), -size))
 
 
 def effective_population_size(algorithm: str, population_size: int, n_objectives: int = 3) -> int:
@@ -50,9 +121,7 @@ def effective_population_size(algorithm: str, population_size: int, n_objectives
         The realised population size, which for algorithms without reference
         vectors is just the one asked for.
     """
-    options = _options_factory(algorithm or DEFAULT_ALGORITHM)()
-    vector_options = getattr(options.template.selection, "reference_vector_options", None)
-    if vector_options is None:
+    if not uses_reference_vectors(algorithm):
         return population_size
 
     from desdeo.tools.reference_vectors import create_simplex

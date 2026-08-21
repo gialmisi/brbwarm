@@ -103,3 +103,55 @@ def test_latin_hypercube_is_space_filling_and_reproducible():
     # One point per stratum in every dimension is what makes it space-filling.
     for column in first.T:
         assert len(np.unique(np.floor(column * 20))) == 20
+
+
+def test_lattice_sizes_match_what_desdeo_builds():
+    """The arithmetic here must agree with the simplex DESDEO actually constructs."""
+    from desdeo.tools.reference_vectors import create_simplex
+
+    from brbwarm.glue.emo import lattice_population_sizes
+
+    for size in lattice_population_sizes(3, 140):
+        assert create_simplex(number_of_objectives=3, number_of_vectors=size).shape[0] == size
+
+
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [(91, 91), (100, 105), (104, 105), (110, 105), (130, 136), (3, 3)],
+)
+def test_the_nearest_realisable_size_is_chosen_not_the_one_below(target, expected):
+    """Rounding down can land much further from the target than rounding up."""
+    from brbwarm.glue.emo import nearest_lattice_size
+
+    assert nearest_lattice_size(target, 3) == expected
+
+
+def test_a_tie_goes_to_the_larger_size():
+    from brbwarm.glue.emo import nearest_lattice_size
+
+    # 50 sits exactly between 45 and 55.
+    assert nearest_lattice_size(50, 3) == 55
+
+
+def test_every_algorithm_gets_the_same_size():
+    """Otherwise equal generations would not be equal evaluations."""
+    from brbwarm.glue.emo import nearest_lattice_size
+
+    size = nearest_lattice_size(100, 3)
+    assert size == 105
+    assert {effective_population_size(name, size) for name in ("nsga2", "nsga3", "rvea")} == {105}
+
+
+def test_the_lattice_binds_algorithms_that_would_accept_any_size():
+    """A size chosen per algorithm would put two runs on different budgets.
+
+    It has to hold across sweeps run separately too, so the size follows from
+    the study rather than from whichever optimizers happen to be present.
+    """
+    from brbwarm.glue.emo import nearest_lattice_size, uses_reference_vectors
+
+    assert not uses_reference_vectors("nsga2")
+    assert uses_reference_vectors("nsga3")
+    # NSGA-II would take 100, but is held to the lattice regardless.
+    assert effective_population_size("nsga2", 100) == 100
+    assert effective_population_size("nsga2", nearest_lattice_size(100, 3)) == 105

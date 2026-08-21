@@ -92,6 +92,16 @@ config.yaml
                  └─ results/summary.parquet
 ```
 
+Optimizers compared at equal generations must also run at equal population
+sizes, or they are not on equal evaluation budgets. Reference-vector methods
+realize only the counts a simplex lattice produces, so the requested size is
+resolved to the nearest of those (over three objectives a request of 100
+becomes 105, and the substitution is reported when it happens).
+
+Methods that would accept any size are held to the same lattice. The size
+follows from the study, not from whichever optimizers a given sweep contains, so
+that a run of one method can be compared with a run of another made separately.
+
 The problem and the optimizer are part of the path rather than only of the
 parameters. Two problems, or two optimizers, over the same grid are two sets of
 results; keyed by cell alone they would overwrite one another silently. Both are

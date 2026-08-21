@@ -165,3 +165,63 @@ def test_rules_render_with_the_decision_variable_names(family):
 def test_training_is_declared_but_not_yet_implemented(family):
     with pytest.raises(NotImplementedError, match="learning mode"):
         _perfect_prior(family).train(np.zeros((4, 4)))
+
+
+def _pair(first_consequents, second_consequents):
+    """Two single-variable rules, so only their consequents distinguish them."""
+    rules = [
+        Rule(antecedent={0: Referential.LOW}, consequents=first_consequents),
+        Rule(antecedent={0: Referential.HIGH}, consequents=second_consequents),
+    ]
+    return BRBPrior.construct_from_rules(RuleSet(n_variables=3, n_objectives=3, rules=rules))
+
+
+def test_silence_about_an_objective_is_recorded_as_such():
+    prior = _pair(
+        [{Referential.LOW: 1.0}, {Referential.LOW: 1.0}, {}],
+        [{Referential.LOW: 1.0}] * 3,
+    )
+    np.testing.assert_array_equal(prior.silent_objectives()[0], [False, False, True])
+    np.testing.assert_array_equal(prior.silent_objectives()[1], [False, False, False])
+
+
+def test_a_cell_is_not_condemned_on_an_objective_it_never_claimed():
+    """Silence reads as "medium" once normalised; it must not be scored as one."""
+    silent = _pair(
+        [{Referential.LOW: 1.0}, {Referential.LOW: 1.0}, {}],
+        [{Referential.LOW: 1.0}] * 3,
+    )
+    claiming = _pair(
+        [{Referential.LOW: 1.0}, {Referential.LOW: 1.0}, {Referential.MEDIUM: 1.0}],
+        [{Referential.LOW: 1.0}] * 3,
+    )
+    # The two priors predict the same numbers; only the claim behind them differs.
+    np.testing.assert_allclose(silent.predicted_objectives(), claiming.predicted_objectives())
+    assert len(silent.believed_efficient_cells()) == 2
+    assert len(claiming.believed_efficient_cells()) == 1
+
+
+def test_being_beaten_on_what_it_does_claim_still_dominates():
+    """Silence protects nothing where the expert actually spoke."""
+    prior = _pair(
+        [{Referential.HIGH: 1.0}, {Referential.HIGH: 1.0}, {}],
+        [{Referential.LOW: 1.0}, {Referential.LOW: 1.0}, {Referential.MEDIUM: 1.0}],
+    )
+    believed = prior.believed_efficient_cells()
+    assert believed == (((0, Referential.HIGH),),)
+
+
+def test_a_cell_claiming_nothing_at_all_is_never_dominated():
+    """With no grounds given there are none to exclude it on."""
+    prior = _pair([{}, {}, {}], [{Referential.LOW: 1.0}] * 3)
+    assert len(prior.believed_efficient_cells()) == 2
+
+
+def test_partial_belief_is_a_claim_and_still_counts():
+    """Spread belief is less confident, not absent, so it stays in the comparison."""
+    prior = _pair(
+        [{Referential.LOW: 1.0}, {Referential.LOW: 1.0}, {Referential.HIGH: 0.6}],
+        [{Referential.LOW: 1.0}] * 3,
+    )
+    assert not prior.silent_objectives()[0][2]
+    assert len(prior.believed_efficient_cells()) == 1
