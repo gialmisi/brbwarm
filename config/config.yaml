@@ -24,7 +24,7 @@ factors:
   lambda: [0.1]     # weight of the coupling term
   epsilon: [0.01]   # weight of the filler term
   quality: [1.0]    # intended overlap of the prior with the efficient region
-  coverage: [1.0]   # fraction of key variables the prior addresses
+  addressed: [3]    # key variables the prior comments on
   budget: [10]      # budget horizon, in generations
 
 emo:

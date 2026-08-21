@@ -20,12 +20,12 @@ CONFIG = {
         "lambda": [0.1],
         "epsilon": [0.01],
         "quality": [1.0],
-        "coverage": [1.0],
+        "addressed": [2],
         "budget": [3],
     },
     "emo": {"engine": "placeholder", "algorithm": "nsga3", "population_size": 6},
 }
-CELL = "n-4_k-2_lam-0.1_epsilon-0.01_quality-1.0_coverage-1.0_budget-3"
+CELL = "n-4_k-2_lam-0.1_epsilon-0.01_quality-1.0_addressed-2_budget-3"
 
 
 @pytest.fixture
@@ -154,11 +154,53 @@ def _real_config(path):
     return path
 
 
-def test_an_arm_without_a_prior_refuses_to_run(config_path, tmp_path):
-    """Only the cold arm has a defined initial population so far."""
+def test_an_unknown_arm_is_rejected(config_path, tmp_path):
     _real_config(config_path)
-    with pytest.raises(NotImplementedError, match="Arm 'warm' needs a prior"):
-        main(["initial-population", *_cell_args(config_path, tmp_path / "x.npz", arm="warm")])
+    with pytest.raises(ValueError, match="Unknown arm 'sideways'"):
+        main(["initial-population", *_cell_args(config_path, tmp_path / "x.npz", arm="sideways")])
+
+
+@pytest.mark.parametrize("arm", ["warm", "oracle", "wrong", "uninformative"])
+def test_prior_arms_build_a_population_from_a_rule_set(config_path, tmp_path, arm):
+    _real_config(config_path)
+    out = tmp_path / "initial_population.npz"
+    assert main(["initial-population", *_cell_args(config_path, out, arm=arm)]) == 0
+
+    population, provenance = load_initial_population(out)
+    assert population.shape[1] == 4
+    assert provenance["source"].startswith(f"prior:simulated:{arm}")
+    # What the prior demonstrably knows travels with the population it produced.
+    assert 0.0 <= provenance["precision"] <= 1.0
+    assert 0.0 <= provenance["measured_coverage"] <= 1.0
+
+
+def test_prior_quality_reaches_the_metrics(config_path, tmp_path):
+    """It is measured at the first stage and needed at the last."""
+    _real_config(config_path)
+    metrics_path = _run_cell(config_path, tmp_path, arm="warm")[2]
+    computed = json.loads(metrics_path.read_text(encoding="utf-8"))
+    assert "precision" in computed
+    assert "measured_coverage" in computed
+    assert computed["algorithm"] == "nsga3"
+
+
+def test_a_stale_provenance_is_not_written_when_the_arm_mismatches(config_path, tmp_path):
+    """The arm is checked before the run, so a mismatch leaves nothing behind."""
+    _real_config(config_path)
+    population = _run_cell(config_path, tmp_path)[0]
+    provenance = tmp_path / "stale.json"
+    with pytest.raises(ValueError, match="built for arm 'cold', not 'warm'"):
+        main(
+            [
+                "run",
+                *_cell_args(config_path, tmp_path / "x.parquet", arm="warm"),
+                "--initial-population",
+                str(population),
+                "--provenance",
+                str(provenance),
+            ]
+        )
+    assert not provenance.exists()
 
 
 def test_the_real_engine_runs_a_cold_cell_end_to_end(config_path, tmp_path):

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # Separator between ``key-value`` pairs inside a cell identifier.
 _PAIR_SEP = "_"
@@ -19,14 +19,14 @@ _PAIR_SEP = "_"
 _KV_SEP = "-"
 # Field order used when building and parsing a cell identifier. Module-level
 # rather than a class attribute: pydantic claims leading-underscore names.
-_ID_FIELDS = ("n", "k", "lam", "epsilon", "quality", "coverage", "budget")
+_ID_FIELDS = ("n", "k", "lam", "epsilon", "quality", "addressed", "budget")
 
 
 class FactorCell(BaseModel):
     """One point of the factor grid.
 
-    A cell fixes the problem difficulty, the prior's quality and coverage, and
-    the budget horizon. It says nothing about the arm or the seed: those are
+    A cell fixes the problem difficulty, how much of the decision space the
+    prior speaks about, and the budget horizon. It says nothing about the arm or the seed: those are
     separate wildcards, so the same cell is shared by every arm and repetition.
 
     Attributes:
@@ -36,8 +36,10 @@ class FactorCell(BaseModel):
         epsilon: Weight of the filler term ``Q(x)``.
         quality: Prior quality, the intended overlap with the oracle's efficient
             cells, in ``[0, 1]``.
-        coverage: Prior coverage, the fraction of key variables the prior
-            addresses, in ``[0, 1]``.
+        addressed: How many key variables the prior comments on, from one up
+            to *k*. A count rather than a fraction: the quantity of interest is
+            how many variables a domain expert can say something about, and
+            that is usually a small number.
         budget: Budget horizon in generations.
     """
 
@@ -48,14 +50,22 @@ class FactorCell(BaseModel):
     lam: float = Field(ge=0.0, alias="lambda")
     epsilon: float = Field(ge=0.0)
     quality: float = Field(ge=0.0, le=1.0)
-    coverage: float = Field(ge=0.0, le=1.0)
+    addressed: int = Field(ge=1)
     budget: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _validate(self) -> Self:
+        if self.addressed > self.k:
+            raise ValueError(
+                f"addressed must not exceed k, got addressed={self.addressed} and k={self.k}."
+            )
+        return self
 
     @property
     def cell_id(self) -> str:
         """Return the filesystem-safe, round-trippable identifier of this cell.
 
-        Example: ``n-5_k-3_lam-0.1_epsilon-0.01_quality-1.0_coverage-1.0_budget-100``.
+        Example: ``n-5_k-3_lam-0.1_epsilon-0.01_quality-1.0_addressed-3_budget-100``.
         """
         parts = [f"{name}{_KV_SEP}{getattr(self, name)!s}" for name in _ID_FIELDS]
         return _PAIR_SEP.join(parts)
@@ -102,10 +112,10 @@ class FactorGrid(BaseModel):
     lam: list[float] = Field(alias="lambda")
     epsilon: list[float]
     quality: list[float]
-    coverage: list[float]
+    addressed: list[int]
     budget: list[int]
 
-    @field_validator("n", "k", "lam", "epsilon", "quality", "coverage", "budget")
+    @field_validator("n", "k", "lam", "epsilon", "quality", "addressed", "budget")
     @classmethod
     def _non_empty(cls, value: list[Any]) -> list[Any]:
         if not value:
@@ -114,7 +124,7 @@ class FactorGrid(BaseModel):
 
     def cells(self) -> list[FactorCell]:
         """Expand the grid into every factor cell, in a deterministic order."""
-        names = ("n", "k", "lam", "epsilon", "quality", "coverage", "budget")
+        names = ("n", "k", "lam", "epsilon", "quality", "addressed", "budget")
         return [
             FactorCell(**dict(zip(names, combo, strict=True)))
             for combo in itertools.product(*(getattr(self, name) for name in names))

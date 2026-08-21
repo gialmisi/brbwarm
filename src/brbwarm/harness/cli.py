@@ -32,8 +32,10 @@ from brbwarm.harness.artifacts import (
     save_run_record,
 )
 from brbwarm.harness.seeds import rng
-from brbwarm.metrics import summarise_convergence
+from brbwarm.metrics import score_prior, summarise_convergence
+from brbwarm.prior.brb import BRBPrior
 from brbwarm.prior.initialization import cold_latin_hypercube
+from brbwarm.prior.sources import ARMS, PRIOR_ARMS, simulated_prior
 from brbwarm.problem import ProblemFamily
 
 
@@ -88,10 +90,25 @@ def initial_population(args: argparse.Namespace) -> int:
         population = cold_latin_hypercube(size, cell.n, seed=int(generator.integers(2**32)))
         provenance["source"] = "cold:latin-hypercube"
         provenance["population_size"] = size
-    else:
-        raise NotImplementedError(
-            f"Arm {args.arm!r} needs a prior, which is not implemented; only the cold arm runs."
+    elif args.arm in PRIOR_ARMS:
+        size = effective_population_size(config.emo)
+        family = ProblemFamily.from_cell(cell)
+        rule_set = simulated_prior(
+            family,
+            args.arm,
+            addressed=cell.addressed,
+            seed=int(generator.integers(2**32)),
+            quality=cell.quality,
         )
+        prior = BRBPrior.construct_from_rules(rule_set)
+        population = prior.sample(size, seed=int(generator.integers(2**32)))
+        provenance["source"] = f"prior:{rule_set.provenance}"
+        provenance["population_size"] = size
+        # What the prior demonstrably knows, which is not the same as what it was
+        # asked for, and is the axis the benefit curves are drawn against.
+        provenance.update(score_prior(prior, family))
+    else:
+        raise ValueError(f"Unknown arm {args.arm!r}; expected one of {ARMS}.")
 
     save_initial_population(args.out, population, provenance)
     return 0
@@ -105,11 +122,22 @@ def run(args: argparse.Namespace) -> int:
 
     Returns:
         A process exit status.
+
+    Raises:
+        ValueError: If the initial population was built for a different arm.
     """
     config, cell, provenance = _coordinates(args)
     population, population_provenance = load_initial_population(args.initial_population)
-    generator = rng(config.base_seed, args.arm, cell.cell_id, args.seed, "run")
 
+    # Checked before anything runs, so a mismatch costs nothing and leaves no
+    # half-written artifacts behind.
+    if population_provenance.get("arm") != args.arm:
+        raise ValueError(
+            f"Initial population was built for arm {population_provenance.get('arm')!r}, "
+            f"not {args.arm!r}."
+        )
+
+    generator = rng(config.base_seed, args.arm, cell.cell_id, args.seed, "run")
     if config.emo.engine == "placeholder":
         record = placeholders.random_search(population, cell.budget, generator)
         provenance["algorithm"] = "placeholder:elitist-random-search"
@@ -124,16 +152,14 @@ def run(args: argparse.Namespace) -> int:
         )
         provenance.update(emo_provenance)
 
-    # What actually ran is not always what was asked for (the realised
-    # population size and template are decided by the algorithm) so the record
-    # of it is persisted beside the run rather than re-derived downstream.
-    save_metrics(args.provenance, provenance)
-
-    if population_provenance.get("arm") != args.arm:
-        raise ValueError(
-            f"Initial population was built for arm {population_provenance.get('arm')!r}, "
-            f"not {args.arm!r}."
-        )
+    # Two things are persisted beside the run. What actually ran, since the
+    # realized population size and template are decided by the algorithm rather
+    # than asked for; and what the initial population recorded about itself,
+    # since how it was built and what the prior behind it demonstrably knew are
+    # the properties every downstream comparison is drawn against. Leaving the
+    # latter upstream would strand it one artifact short of the metrics that
+    # need it.
+    save_metrics(args.provenance, {**population_provenance, **provenance})
     save_run_record(args.out, record)
     return 0
 

@@ -16,7 +16,7 @@ from brbwarm.dashboard.data import (
     reference_front,
 )
 
-CELL = "n-4_k-2_lam-0.1_epsilon-0.01_quality-1.0_coverage-1.0_budget-3"
+CELL = "n-4_k-2_lam-0.1_epsilon-0.01_quality-1.0_addressed-2_budget-3"
 
 
 def _write_run(root, arm, seed, engine="placeholder", generations=3):
