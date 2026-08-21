@@ -11,6 +11,7 @@ from brbwarm.viz.figures import (
     empty_figure,
     objective_cloud,
     objective_planes,
+    palette_colour,
     trajectories,
 )
 
@@ -20,5 +21,6 @@ __all__ = [
     "empty_figure",
     "objective_cloud",
     "objective_planes",
+    "palette_colour",
     "trajectories",
 ]

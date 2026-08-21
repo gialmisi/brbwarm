@@ -7,6 +7,7 @@ running, or never run, are simply absent rather than an error.
 """
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -23,25 +24,85 @@ OBJECTIVE_COLUMNS = ("f_1", "f_2", "f_3")
 REAL_ENGINE = "desdeo"
 
 
+# Fields that identify a condition, in the order they read best. Every one of
+# them is somewhere in the artifact path.
+CONDITION_FIELDS = (
+    "problem",
+    "algorithm",
+    "arm",
+    "n",
+    "k",
+    "lam",
+    "epsilon",
+    "quality",
+    "addressed",
+    "budget",
+)
+
+# How each field is labelled in the interface.
+FIELD_LABELS = {
+    "problem": "problem",
+    "algorithm": "optimizer",
+    "arm": "arm",
+    "n": "n",
+    "k": "k",
+    "lam": "lambda",
+    "epsilon": "epsilon",
+    "quality": "quality",
+    "addressed": "variables commented on",
+    "budget": "budget",
+}
+
+
 @dataclass(frozen=True)
 class Run:
-    """One completed cell on disk.
+    """One completed run on disk.
 
     Attributes:
+        problem: The problem solved.
+        algorithm: The optimizer that solved it.
         arm: The experimental arm.
         cell: The factor cell.
         seed: The repetition seed.
-        directory: Where the cell's artifacts live.
+        directory: Where the run's artifacts live.
     """
 
+    problem: str
+    algorithm: str
     arm: str
     cell: FactorCell
     seed: int
     directory: Path
 
+    def field(self, name: str) -> object:
+        """Return the value of one condition field.
+
+        Args:
+            name: A member of :data:`CONDITION_FIELDS`.
+
+        Returns:
+            The value, taken from the run or from its factor cell.
+
+        Raises:
+            ValueError: If *name* is not a condition field.
+        """
+        if name not in CONDITION_FIELDS:
+            raise ValueError(f"Unknown field {name!r}; expected one of {CONDITION_FIELDS}.")
+        if hasattr(self, name):
+            return getattr(self, name)
+        return getattr(self.cell, name)
+
+    def condition(self, fields: Sequence[str] = CONDITION_FIELDS) -> tuple:
+        """Return this run's values for *fields*, which identify its condition.
+
+        Everything but the seed: runs sharing a condition are repetitions of one
+        another and belong on one line.
+        """
+        return tuple(self.field(name) for name in fields)
+
     @property
     def label(self) -> str:
-        """Return a short human-readable label, unique within a factor cell."""
+        """Return a short label naming the arm and seed."""
         return f"{self.arm} / seed {self.seed}"
 
     @property
@@ -66,26 +127,84 @@ def discover_runs(results_dir: str | Path) -> list[Run]:
         results_dir: Root the workflow wrote into.
 
     Returns:
-        The runs found, ordered by arm, then cell, then seed. Empty if the tree
-        does not exist yet.
+        The runs found, in a deterministic order. Empty if the tree does not
+        exist yet.
     """
     root = Path(results_dir)
     if not root.is_dir():
         return []
 
     runs: list[Run] = []
-    for metrics_path in sorted(root.glob("*/*/seed-*/metrics.json")):
+    for metrics_path in sorted(root.glob("*/*/*/*/seed-*/metrics.json")):
         directory = metrics_path.parent
+        cell_directory = directory.parent
         try:
-            cell = FactorCell.from_cell_id(directory.parent.name)
+            cell = FactorCell.from_cell_id(cell_directory.name)
             seed = int(directory.name.removeprefix("seed-"))
         except ValueError:
             # A directory that does not follow the convention is not ours.
             continue
         runs.append(
-            Run(arm=directory.parent.parent.name, cell=cell, seed=seed, directory=directory)
+            Run(
+                problem=cell_directory.parent.parent.parent.name,
+                algorithm=cell_directory.parent.parent.name,
+                arm=cell_directory.parent.name,
+                cell=cell,
+                seed=seed,
+                directory=directory,
+            )
         )
-    return sorted(runs, key=lambda run: (run.arm, run.cell.cell_id, run.seed))
+    return sorted(runs, key=lambda run: (*run.condition(), run.seed))
+
+
+def field_values(runs: Sequence[Run], name: str) -> list:
+    """Return the distinct values of one field across *runs*, sorted."""
+    return sorted({run.field(name) for run in runs}, key=str)
+
+
+def varying_fields(runs: Sequence[Run]) -> tuple[str, ...]:
+    """Return the condition fields that take more than one value across *runs*.
+
+    What varies is what there is to compare; the rest is context and is better
+    stated once than offered as a control with a single option.
+    """
+    return tuple(name for name in CONDITION_FIELDS if len(field_values(runs, name)) > 1)
+
+
+def describe_condition(fields: Sequence[str], values: Sequence[object]) -> str:
+    """Return a readable label for one condition.
+
+    Args:
+        fields: The field names the condition is over.
+        values: Their values, in the same order.
+
+    Returns:
+        A compact label naming only what distinguishes this condition.
+    """
+    parts = []
+    for name, value in zip(fields, values, strict=True):
+        parts.append(
+            str(value)
+            if name in ("problem", "algorithm", "arm")
+            else f"{FIELD_LABELS[name]}={value}"
+        )
+    return ", ".join(parts) if parts else "all runs"
+
+
+def group_by_condition(runs: Sequence[Run], fields: Sequence[str]) -> dict[tuple, list[Run]]:
+    """Group runs by their values for *fields*, keeping seeds together.
+
+    Args:
+        runs: The runs to group.
+        fields: The fields that distinguish one condition from another.
+
+    Returns:
+        Mapping from condition values to the runs sharing them, in a stable order.
+    """
+    grouped: dict[tuple, list[Run]] = {}
+    for run in runs:
+        grouped.setdefault(run.condition(fields), []).append(run)
+    return grouped
 
 
 def load_metrics(runs: list[Run]) -> pl.DataFrame:

@@ -93,6 +93,12 @@ def cell_targets(filename):
     )
 
 
+shell.prefix(
+    "export POLARS_MAX_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "
+    "MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 RAYON_NUM_THREADS=1; "
+)
+
+
 wildcard_constraints:
     problem="|".join(EXPERIMENT.problems),
     algorithm="|".join(EXPERIMENT.algorithms),

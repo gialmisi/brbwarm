@@ -213,10 +213,18 @@ uv sync --extra viz
 uv run brbwarm dashboard --results results        # http://127.0.0.1:8050
 ```
 
-Per factor cell it draws every arm and seed against the analytic front, either
-on the three objective planes (the default, where distance to the front is not
-confounded by perspective) or as a rotatable 3D scatter. Play advances the
-generation automatically and loops at the end; the slider still works by hand.
+There is one control per field that varies in the tree: the optimizer, the arm,
+how many variables the expert commented on, and so on and a note listing what is
+held fixed everywhere. 
+
+Runs differing only by seed are one condition, drawn as a single median line
+rather than as five: what is being compared is setups. Lines are labelled by
+whatever distinguishes them, so pinning a field to one value drops it from the
+labels.
+
+Either indicator can be plotted, and the population at any generation is shown
+against the analytic front, on the three objective planes or as a rotatable 3D
+scatter. Play advances the generation automatically and loops at the end.
 
 Axes are pinned across a cell's whole run, so playing it shows the population
 moving rather than the axes rescaling around it. The limits are quantile-clipped

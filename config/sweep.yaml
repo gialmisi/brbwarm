@@ -1,0 +1,30 @@
+# Main sweep: does qualitative, partial, honest input from a domain expert
+# measurably accelerate convergence, and does the benefit scale with how much
+# the expert can say?
+
+results_dir: results/sweep
+
+problems: [needle, dtlz2]
+algorithms: [nsga2, nsga3, rvea]
+
+arms: [cold, warm, oracle, wrong, uninformative]
+
+seeds: [1, 2, 3, 4, 5]
+
+base_seed: 0
+reference_front_points: 500
+hypervolume_reference: 1.1
+
+factors:
+  n: [10, 30]                 # needle is calibrated at 10; DTLZ2 needs 30
+  k: [8]                      # key variables
+  lambda: [8.0]               # calibrated for the needle; DTLZ2 has no coupling
+  epsilon: [0.01]             # inert for DTLZ2
+  quality: [1.0]              # the expert is trusted; only `wrong` departs
+  addressed: [1, 2, 3, 5, 8]  # key variables the expert comments on
+  budget: [200]
+
+emo:
+  engine: desdeo
+  algorithm_note: population 100 resolves to 105, which every optimizer realises
+  population_size: 100
