@@ -13,6 +13,7 @@ from brbwarm.metrics.convergence import (
     hypervolume_trajectory,
     igd_at,
     igd_trajectory,
+    normalise,
     summarise_convergence,
 )
 from brbwarm.metrics.quality import cell_overlap, project_all, score_prior
@@ -28,5 +29,6 @@ __all__ = [
     "hypervolume_trajectory",
     "igd_at",
     "igd_trajectory",
+    "normalise",
     "summarise_convergence",
 ]

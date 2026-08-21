@@ -184,6 +184,17 @@ class ProblemFamily(ReferentialProblem):
         t = np.linspace(0.0, 1.0, num_points)
         return np.stack([t, 1.0 - t, (2.0 * t - 1.0) ** 2], axis=1)
 
+    def bounds(self, num_points: int = 500) -> tuple[np.ndarray, np.ndarray]:
+        """Return the front's exact ideal and nadir.
+
+        Args:
+            num_points: Ignored; the values do not depend on sampling.
+
+        Returns:
+            The ideal ``(0, 0, 0)`` and the nadir ``(1, 1, 1)``.
+        """
+        return np.zeros(N_OBJECTIVES), np.ones(N_OBJECTIVES)
+
     def analytic_pareto_set(self, num_points: int) -> np.ndarray:
         """Return the exact Pareto set -- the needle.
 

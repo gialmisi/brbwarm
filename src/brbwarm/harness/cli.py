@@ -208,9 +208,13 @@ def metrics(args: argparse.Namespace) -> int:
     if config.emo.engine == "placeholder":
         computed = placeholders.summarise(record)
     else:
-        front = family_for(args.problem, cell).analytic_front(config.reference_front_points)
+        family = family_for(args.problem, cell)
+        front = family.analytic_front(config.reference_front_points)
         computed = summarise_convergence(
-            record, front, reference_point=config.hypervolume_reference
+            record,
+            front,
+            reference_point=config.hypervolume_reference,
+            bounds=family.bounds(config.reference_front_points),
         )
 
     save_metrics(args.out, {**provenance, **cell.model_dump(by_alias=True), **computed})

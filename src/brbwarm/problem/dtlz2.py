@@ -122,6 +122,20 @@ class DTLZ2Family(ReferentialProblem):
         """
         return np.asarray(self._evaluate_frame(x).select("g").to_numpy(), dtype=float).ravel()
 
+    def bounds(self, num_points: int = 500) -> tuple[np.ndarray, np.ndarray]:
+        """Return the front's exact ideal and nadir.
+
+        The front is the positive octant of the unit sphere, so each objective
+        runs from zero to one whatever the sampling.
+
+        Args:
+            num_points: Ignored; the values do not depend on sampling.
+
+        Returns:
+            The ideal ``(0, 0, 0)`` and the nadir ``(1, 1, 1)``.
+        """
+        return np.zeros(N_OBJECTIVES), np.ones(N_OBJECTIVES)
+
     def analytic_pareto_set(self, num_points: int) -> np.ndarray:
         """Return points of the exact Pareto set.
 

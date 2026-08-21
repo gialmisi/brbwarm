@@ -34,6 +34,29 @@ def igd_at(objectives: np.ndarray, reference_front: np.ndarray) -> float:
     return float(distance_indicators(objectives, reference_front).igd)
 
 
+def normalise(objectives: np.ndarray, ideal: np.ndarray, nadir: np.ndarray) -> np.ndarray:
+    """Map objectives onto a common scale, where they vary from 0 to 1.
+
+    Values outside the front's range are mapped outside ``[0, 1]``, which
+    can happen during an evolutionary process.
+
+    Args:
+        objectives: Objective vectors of shape ``(n_points, n_objectives)``.
+        ideal: The front's best value per objective.
+        nadir: The front's worst value per objective.
+
+    Returns:
+        Normalised objective vectors of the same shape.
+
+    Raises:
+        ValueError: If any objective has no range to normalise by.
+    """
+    span = np.asarray(nadir, dtype=float) - np.asarray(ideal, dtype=float)
+    if np.any(span <= 0):
+        raise ValueError(f"Every objective needs a positive range; got nadir - ideal = {span}.")
+    return (np.asarray(objectives, dtype=float) - np.asarray(ideal, dtype=float)) / span
+
+
 def hypervolume_at(
     objectives: np.ndarray, reference_point: float = DEFAULT_REFERENCE_POINT
 ) -> float:
@@ -152,6 +175,7 @@ def summarise_convergence(
     reference_front: np.ndarray,
     targets: tuple[float, ...] = (0.1, 0.05, 0.02),
     reference_point: float = DEFAULT_REFERENCE_POINT,
+    bounds: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> dict[str, object]:
     """Reduce a run record to the convergence metrics of one cell.
 
@@ -160,10 +184,22 @@ def summarise_convergence(
         reference_front: The analytic front.
         targets: IGD levels to report a budget-to-reach for.
         reference_point: The value of every hypervolume reference component.
+        bounds: The front's ideal and nadir. When given, both the record and the
+            front are put on that scale before either indicator is computed, so
+            an objective measured in large units cannot dominate the result.
 
     Returns:
         Both trajectories and the head-start-sensitive scalars derived from them.
     """
+    if bounds is not None:
+        ideal, nadir = bounds
+        columns = [
+            pl.col(name).sub(low).truediv(high - low).alias(name)
+            for name, low, high in zip(OBJECTIVE_COLUMNS, ideal, nadir, strict=True)
+        ]
+        run_record = run_record.with_columns(columns)
+        reference_front = normalise(reference_front, ideal, nadir)
+
     trajectory = igd_trajectory(run_record, reference_front)
     hypervolume = hypervolume_trajectory(run_record, reference_point)
     return {
@@ -178,6 +214,7 @@ def summarise_convergence(
         "hv_final": float(hypervolume[-1]),
         "hv_auc": area_under_curve(hypervolume),
         "hv_reference_point": float(reference_point),
+        "normalised": bounds is not None,
         "generations": int(trajectory.size),
         "budget_to_target": {
             str(target): budget_to_target(trajectory, target) for target in targets

@@ -180,3 +180,87 @@ def test_the_reference_point_is_configurable():
     near = summarise_convergence(_record([0.2]), FRONT, reference_point=1.1)
     assert far["hv_final"] > near["hv_final"]
     assert far["hv_reference_point"] == 2.0
+
+
+def test_normalisation_puts_the_front_on_the_unit_range():
+    from brbwarm.metrics import normalise
+
+    ideal, nadir = FAMILY.bounds()
+    # An odd sample count includes the midpoint, where the third objective
+    # reaches zero; an even one steps over it, which is why the extremes are
+    # stated by the problem rather than read off a sample.
+    scaled = normalise(FAMILY.analytic_front(201), ideal, nadir)
+    np.testing.assert_allclose(scaled.min(axis=0), 0.0, atol=1e-12)
+    np.testing.assert_allclose(scaled.max(axis=0), 1.0, atol=1e-12)
+
+    stepped_over = normalise(FAMILY.analytic_front(200), ideal, nadir)
+    assert stepped_over.min(axis=0)[2] > 0.0
+    assert (stepped_over >= 0.0).all() and (stepped_over <= 1.0).all()
+
+
+def test_points_short_of_the_front_are_not_clipped():
+    """Early generations sit outside it, which is the thing being measured."""
+    from brbwarm.metrics import normalise
+
+    ideal, nadir = FAMILY.bounds()
+    scaled = normalise(FRONT + 2.0, ideal, nadir)
+    assert (scaled > 1.0).all()
+
+
+def test_an_objective_with_no_range_is_refused():
+    from brbwarm.metrics import normalise
+
+    with pytest.raises(ValueError, match="positive range"):
+        normalise(FRONT, np.zeros(3), np.array([1.0, 1.0, 0.0]))
+
+
+def test_an_objective_in_large_units_cannot_dominate_the_indicator():
+    """The reason this exists: one candidate problem spans 1664 to 1701 in f_1."""
+    from brbwarm.metrics import igd_at, normalise
+
+    scale = np.array([1000.0, 1.0, 1.0])
+    front = FAMILY.analytic_front(80)
+    near_in_first = front + np.array([0.02, 0.0, 0.0])
+    near_in_third = front + np.array([0.0, 0.0, 0.02])
+
+    # Rescaled and left alone, the first objective swamps the comparison.
+    raw_first = igd_at(near_in_first * scale, front * scale)
+    raw_third = igd_at(near_in_third * scale, front * scale)
+    assert raw_first > 10 * raw_third
+
+    # Normalised by that same scale, the two deviations count equally.
+    ideal, nadir = np.zeros(3), np.array([1000.0, 1.0, 1.0])
+    scaled_front = normalise(front * scale, ideal, nadir)
+    assert igd_at(normalise(near_in_first * scale, ideal, nadir), scaled_front) == pytest.approx(
+        igd_at(normalise(near_in_third * scale, ideal, nadir), scaled_front), rel=0.05
+    )
+
+
+def test_the_summary_records_whether_it_normalised():
+    plain = summarise_convergence(_record([0.5, 0.2]), FRONT)
+    scaled = summarise_convergence(_record([0.5, 0.2]), FRONT, bounds=FAMILY.bounds())
+    assert plain["normalised"] is False
+    assert scaled["normalised"] is True
+
+
+def test_normalising_a_problem_already_on_that_scale_changes_nothing():
+    """Both analytic problems have a front from 0 to 1, so this is the identity.
+
+    Which is what keeps results comparable with those produced before the
+    indicators were normalised at all.
+    """
+    record = _record([0.5, 0.2, 0.05])
+    plain = summarise_convergence(record, FRONT)
+    scaled = summarise_convergence(record, FRONT, bounds=FAMILY.bounds())
+    assert scaled["igd_trajectory"] == plain["igd_trajectory"]
+    assert scaled["hv_trajectory"] == plain["hv_trajectory"]
+
+
+def test_both_analytic_problems_state_their_extremes_exactly():
+    """Sampling a front at an even number of points steps over the needle's midpoint."""
+    from brbwarm.problem.dtlz2 import DTLZ2Family
+
+    for family in (FAMILY, DTLZ2Family(n=6, k=4)):
+        ideal, nadir = family.bounds()
+        np.testing.assert_array_equal(ideal, np.zeros(3))
+        np.testing.assert_array_equal(nadir, np.ones(3))

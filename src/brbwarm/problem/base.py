@@ -141,6 +141,19 @@ class ReferentialProblem(ABC):
     def desdeo_problem(self) -> "Problem":
         """Return this problem as a DESDEO ``Problem``."""
 
+    def bounds(self, num_points: int = 500) -> tuple[np.ndarray, np.ndarray]:
+        """Return the ideal and nadir of the front, one component per objective.
+
+        Args:
+            num_points: How many points to place along the front when deriving
+                them.
+
+        Returns:
+            The ideal and the nadir.
+        """
+        front = self.analytic_front(num_points)
+        return front.min(axis=0), front.max(axis=0)
+
     def all_cells(self) -> tuple[Cell, ...]:
         """Return every referential cell over the key variables."""
         return enumerate_cells(self.k)
