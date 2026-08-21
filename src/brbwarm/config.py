@@ -141,9 +141,6 @@ class EMOConfig(BaseModel):
     ``placeholder`` substitutes stand-ins for the problem, the search, and the
     metric, and exists only to exercise the workflow itself."""
 
-    algorithm: str = "nsga3"
-    """Name of the DESDEO options factory to use, e.g. ``nsga3`` or ``rvea``."""
-
     population_size: int = Field(default=100, gt=0)
     """Population size. Drives both the supplied initial population and, where
     the algorithm couples them, the reference-vector count."""
@@ -156,6 +153,15 @@ class ExperimentConfig(BaseModel):
 
     arms: list[str] = Field(min_length=1)
     seeds: list[int] = Field(min_length=1)
+
+    problems: list[str] = Field(default=["needle"], min_length=1)
+    """Problems to run against. Part of the artifact path, so results for
+    different problems coexist rather than overwrite one another."""
+
+    algorithms: list[str] = Field(default=["nsga3"], min_length=1)
+    """Optimizers to run. Also part of the artifact path, for the same reason:
+    two algorithms over one grid are two sets of results, not one."""
+
     factors: FactorGrid
     emo: EMOConfig = Field(default_factory=EMOConfig)
     reference_front_points: int = Field(default=500, gt=0)
@@ -165,7 +171,7 @@ class ExperimentConfig(BaseModel):
     base_seed: int = 0
     """Root of the seed derivation tree; see :func:`brbwarm.harness.seeds.derive_seed`."""
 
-    @field_validator("arms", "seeds")
+    @field_validator("arms", "seeds", "problems", "algorithms")
     @classmethod
     def _unique(cls, value: list[Any]) -> list[Any]:
         if len(set(value)) != len(value):

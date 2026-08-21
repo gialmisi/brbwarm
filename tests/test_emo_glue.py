@@ -9,15 +9,17 @@ from brbwarm.glue.problem_adapter import as_desdeo_problem
 from brbwarm.prior.initialization import cold_latin_hypercube
 from brbwarm.problem import ProblemFamily
 
-CONFIG = EMOConfig(engine="desdeo", algorithm=DEFAULT_ALGORITHM, population_size=50)
+CONFIG = EMOConfig(engine="desdeo", population_size=50)
 
 
 @pytest.fixture(scope="module")
 def completed_run():
     family = ProblemFamily(n=6, k=3, lam=2.0, epsilon=0.01)
-    size = effective_population_size(CONFIG)
+    size = effective_population_size(DEFAULT_ALGORITHM, CONFIG.population_size)
     population = cold_latin_hypercube(size, family.n, seed=1)
-    record, provenance = run_emo(as_desdeo_problem(family), population, CONFIG, budget=4, seed=1)
+    record, provenance = run_emo(
+        as_desdeo_problem(family), population, CONFIG, budget=4, seed=1, algorithm=DEFAULT_ALGORITHM
+    )
     return record, provenance, size
 
 
@@ -60,8 +62,8 @@ def test_the_supplied_population_is_the_one_that_starts_the_run(completed_run):
 
 def test_the_effective_size_is_what_the_lattice_realises():
     """Asking for 100 reference vectors over three objectives yields 91."""
-    assert effective_population_size(EMOConfig(population_size=100)) == 91
-    assert effective_population_size(EMOConfig(population_size=91)) == 91
+    assert effective_population_size("nsga3", 100) == 91
+    assert effective_population_size("nsga3", 91) == 91
 
 
 def test_an_unknown_algorithm_lists_the_available_ones():
@@ -69,9 +71,10 @@ def test_an_unknown_algorithm_lists_the_available_ones():
         run_emo(
             as_desdeo_problem(ProblemFamily(n=4, k=2, lam=1.0, epsilon=0.0)),
             np.zeros((4, 4)),
-            EMOConfig(algorithm="nope"),
+            CONFIG,
             budget=2,
             seed=0,
+            algorithm="nope",
         )
 
 

@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 DEFAULT_ALGORITHM = "nsga3"
 
 
-def effective_population_size(emo_config: EMOConfig, n_objectives: int = 3) -> int:
+def effective_population_size(algorithm: str, population_size: int, n_objectives: int = 3) -> int:
     """Return the population size the algorithm will actually work with.
 
     Reference-vector algorithms carry their population size in their reference
@@ -42,23 +42,22 @@ def effective_population_size(emo_config: EMOConfig, n_objectives: int = 3) -> i
     size the algorithm will settle on, not the size that was asked for.
 
     Args:
-        emo_config: The settings the run will use.
+        algorithm: Name of the optimizer.
+        population_size: The size asked for.
         n_objectives: Number of objectives.
 
     Returns:
         The realised population size, which for algorithms without reference
-        vectors is just the configured one.
+        vectors is just the one asked for.
     """
-    options = _options_factory(emo_config.algorithm or DEFAULT_ALGORITHM)()
+    options = _options_factory(algorithm or DEFAULT_ALGORITHM)()
     vector_options = getattr(options.template.selection, "reference_vector_options", None)
     if vector_options is None:
-        return emo_config.population_size
+        return population_size
 
     from desdeo.tools.reference_vectors import create_simplex
 
-    vectors = create_simplex(
-        number_of_objectives=n_objectives, number_of_vectors=emo_config.population_size
-    )
+    vectors = create_simplex(number_of_objectives=n_objectives, number_of_vectors=population_size)
     return int(vectors.shape[0])
 
 
@@ -93,15 +92,17 @@ def run_emo(
     emo_config: EMOConfig,
     budget: int,
     seed: int,
+    algorithm: str = DEFAULT_ALGORITHM,
 ) -> tuple[pl.DataFrame, dict[str, Any]]:
     """Run the optimizer and return its run record and provenance.
 
     Args:
         problem: The problem to solve.
         initial_population: Array of shape ``(population_size, n)`` in ``[0, 1]``.
-        emo_config: Algorithm and operator settings, identical across arms.
+        emo_config: Operator settings, identical across arms.
         budget: Budget horizon, in generations.
         seed: Seed for the run.
+        algorithm: Which optimizer to run.
 
     Returns:
         A pair of the per-generation run record: decision vectors, objective
@@ -117,8 +118,7 @@ def run_emo(
     from desdeo.emo.options.generator import ArchiveGeneratorOptions
     from desdeo.emo.options.templates import emo_constructor
 
-    algorithm = emo_config.algorithm or DEFAULT_ALGORITHM
-    options = _options_factory(algorithm)()
+    options = _options_factory(algorithm or DEFAULT_ALGORITHM)()
     template = options.template
     template.seed = seed
     template.termination.max_generations = budget

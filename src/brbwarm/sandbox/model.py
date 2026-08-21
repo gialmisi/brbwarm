@@ -16,6 +16,7 @@ from brbwarm.prior.brb import BRBPrior
 from brbwarm.prior.initialization import cold_latin_hypercube
 from brbwarm.prior.rules import Referential, Rule, RuleSet
 from brbwarm.problem.family import N_OBJECTIVES, ProblemFamily
+from brbwarm.problem.registry import family_for
 
 # Marks a variable a rule says nothing about.
 SILENT = "-"
@@ -43,6 +44,8 @@ class Scenario:
         population_size: Individuals in the initial population.
         budget: Generations to run when the optimizer is invoked.
         seed: Seed for sampling and for the run.
+        problem: Which problem family to build.
+        algorithm: Which optimizer to run.
     """
 
     n: int = 10
@@ -52,10 +55,12 @@ class Scenario:
     population_size: int = 91
     budget: int = 100
     seed: int = 1
+    problem: str = "needle"
+    algorithm: str = "nsga3"
 
     def family(self) -> ProblemFamily:
         """Return the problem family this scenario describes."""
-        return ProblemFamily(n=self.n, k=self.k, lam=self.lam, epsilon=self.epsilon)
+        return family_for(self.problem, self)
 
 
 def variable_names(family: ProblemFamily) -> list[str]:
@@ -223,10 +228,17 @@ def run_arms(scenario: Scenario, populations: dict[str, np.ndarray]) -> dict[str
 
     family = scenario.family()
     problem = as_desdeo_problem(family)
-    config = EMOConfig(engine="desdeo", algorithm="nsga3", population_size=scenario.population_size)
+    config = EMOConfig(engine="desdeo", population_size=scenario.population_size)
     records = {}
     for label, population in populations.items():
-        record, _ = run_emo(problem, population, config, scenario.budget, scenario.seed)
+        record, _ = run_emo(
+            problem,
+            population,
+            config,
+            scenario.budget,
+            scenario.seed,
+            algorithm=scenario.algorithm,
+        )
         records[label] = record
     return records
 

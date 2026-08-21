@@ -23,7 +23,9 @@ CONFIG = {
         "addressed": [2],
         "budget": [3],
     },
-    "emo": {"engine": "placeholder", "algorithm": "nsga3", "population_size": 6},
+    "problems": ["needle"],
+    "algorithms": ["nsga3"],
+    "emo": {"engine": "placeholder", "population_size": 6},
 }
 CELL = "n-4_k-2_lam-0.1_epsilon-0.01_quality-1.0_addressed-2_budget-3"
 
@@ -39,6 +41,10 @@ def _cell_args(config_path, out, arm="cold", seed=1):
     return [
         "--config",
         str(config_path),
+        "--problem",
+        "needle",
+        "--algorithm",
+        "nsga3",
         "--arm",
         arm,
         "--cell",
@@ -222,3 +228,22 @@ def test_the_real_engine_runs_a_cold_cell_end_to_end(config_path, tmp_path):
 
 def test_no_subcommand_prints_help():
     assert main([]) == 1
+
+
+def test_the_artifacts_record_which_problem_and_optimizer_produced_them(config_path, tmp_path):
+    """A stored result must say what made it, not only which grid cell it sat in."""
+    _real_config(config_path)
+    metrics_path = _run_cell(config_path, tmp_path)[2]
+    computed = json.loads(metrics_path.read_text(encoding="utf-8"))
+    assert computed["problem"] == "needle"
+    assert computed["algorithm"] == "nsga3"
+
+
+def test_an_unknown_problem_is_refused_before_anything_is_written(config_path, tmp_path):
+    _real_config(config_path)
+    out = tmp_path / "x.npz"
+    args = _cell_args(config_path, out)
+    args[args.index("needle")] = "no-such-problem"
+    with pytest.raises(ValueError, match="Unknown problem 'no-such-problem'"):
+        main(["initial-population", *args])
+    assert not out.exists()

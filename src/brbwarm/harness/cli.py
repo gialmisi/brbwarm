@@ -35,12 +35,14 @@ from brbwarm.metrics.quality import score_prior
 from brbwarm.prior.brb import BRBPrior
 from brbwarm.prior.initialization import cold_latin_hypercube
 from brbwarm.prior.sources import ARMS, PRIOR_ARMS, simulated_prior
-from brbwarm.problem import ProblemFamily
+from brbwarm.problem.registry import available_problems, family_for
 
 
 def _add_cell_arguments(parser: argparse.ArgumentParser) -> None:
     """Attach the coordinates shared by every stage to *parser*."""
     parser.add_argument("--config", required=True, type=Path, help="Path to the configuration.")
+    parser.add_argument("--problem", required=True, help="Problem to solve.")
+    parser.add_argument("--algorithm", required=True, help="Optimizer to run.")
     parser.add_argument("--arm", required=True, help="Experimental arm.")
     parser.add_argument("--cell", required=True, help="Factor cell identifier.")
     parser.add_argument("--seed", required=True, type=int, help="Repetition seed.")
@@ -51,7 +53,16 @@ def _coordinates(args: argparse.Namespace) -> tuple[ExperimentConfig, FactorCell
     """Load the configuration and cell named by *args*, plus their provenance."""
     config = ExperimentConfig.from_yaml(args.config)
     cell = FactorCell.from_cell_id(args.cell)
+    # Checked here rather than where the problem is first built. The cold arm
+    # never touches it, so a mistyped name would otherwise write a population
+    # and only fail a stage later.
+    if args.problem not in available_problems():
+        raise ValueError(
+            f"Unknown problem {args.problem!r}; expected one of {available_problems()}."
+        )
     provenance = {
+        "problem": args.problem,
+        "algorithm": args.algorithm,
         "arm": args.arm,
         "cell": cell.cell_id,
         "seed": args.seed,
@@ -88,7 +99,7 @@ def initial_population(args: argparse.Namespace) -> int:
             return int(args.population_size)
         from brbwarm.glue.emo import effective_population_size
 
-        return effective_population_size(config.emo)
+        return effective_population_size(args.algorithm, config.emo.population_size)
 
     if config.emo.engine == "placeholder":
         population = placeholders.random_initial_population(
@@ -105,7 +116,7 @@ def initial_population(args: argparse.Namespace) -> int:
         provenance["population_size"] = size
     elif args.arm in PRIOR_ARMS:
         size = realised_size()
-        family = ProblemFamily.from_cell(cell)
+        family = family_for(args.problem, cell)
         rule_set = simulated_prior(
             family,
             args.arm,
@@ -158,13 +169,14 @@ def run(args: argparse.Namespace) -> int:
         from brbwarm.glue.emo import run_emo
         from brbwarm.glue.problem_adapter import as_desdeo_problem
 
-        family = ProblemFamily.from_cell(cell)
+        family = family_for(args.problem, cell)
         record, emo_provenance = run_emo(
             problem=as_desdeo_problem(family),
             initial_population=population,
             emo_config=config.emo,
             budget=cell.budget,
             seed=int(generator.integers(2**32)),
+            algorithm=args.algorithm,
         )
         provenance.update(emo_provenance)
 
@@ -196,7 +208,7 @@ def metrics(args: argparse.Namespace) -> int:
     if config.emo.engine == "placeholder":
         computed = placeholders.summarise(record)
     else:
-        front = ProblemFamily.from_cell(cell).analytic_front(config.reference_front_points)
+        front = family_for(args.problem, cell).analytic_front(config.reference_front_points)
         computed = summarise_convergence(record, front)
 
     save_metrics(args.out, {**provenance, **cell.model_dump(by_alias=True), **computed})

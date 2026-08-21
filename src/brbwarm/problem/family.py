@@ -41,12 +41,27 @@ MAX_FILLER_PENALTY = 0.25
 
 
 class Difficulty(Protocol):
-    """The attributes :meth:`ProblemFamily.from_cell` reads off a factor cell."""
+    """The attributes :meth:`ProblemFamily.from_cell` reads off a factor cell.
 
-    n: int
-    k: int
-    lam: float
-    epsilon: float
+    Declared as properties rather than plain attributes so that frozen carriers
+    satisfy it: a bare annotation demands a settable attribute.
+    """
+
+    @property
+    def n(self) -> int:
+        """Number of decision variables."""
+
+    @property
+    def k(self) -> int:
+        """Number of key variables."""
+
+    @property
+    def lam(self) -> float:
+        """Weight of the coupling term."""
+
+    @property
+    def epsilon(self) -> float:
+        """Weight of the filler term."""
 
 
 class ProblemFamily:

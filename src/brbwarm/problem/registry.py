@@ -1,0 +1,41 @@
+"""The problems a sweep can run against, by name.
+
+A single family today. The registry exists so that adding a second one is a new
+entry rather than a change to the workflow, the command line, or the artifact
+layout, and so that results carry the name of the problem that produced them,
+which a stored path otherwise cannot say.
+"""
+
+from collections.abc import Callable
+
+from brbwarm.problem.family import Difficulty, ProblemFamily
+
+# Name of the tunable three-objective family with an analytically known front.
+NEEDLE = "needle"
+
+PROBLEMS: dict[str, Callable[[Difficulty], ProblemFamily]] = {
+    NEEDLE: ProblemFamily.from_cell,
+}
+
+
+def available_problems() -> tuple[str, ...]:
+    """Return every problem name a sweep may ask for, sorted."""
+    return tuple(sorted(PROBLEMS))
+
+
+def family_for(problem: str, cell: Difficulty) -> ProblemFamily:
+    """Build the problem *name* describes at the difficulty *cell* fixes.
+
+    Args:
+        problem: A name from :func:`available_problems`.
+        cell: The factor cell fixing the difficulty parameters.
+
+    Returns:
+        The problem instance.
+
+    Raises:
+        ValueError: If no problem goes by that name.
+    """
+    if problem not in PROBLEMS:
+        raise ValueError(f"Unknown problem {problem!r}; expected one of {available_problems()}.")
+    return PROBLEMS[problem](cell)

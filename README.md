@@ -86,11 +86,16 @@ point of `(arm, factor cell, seed)`:
 
 ```
 config.yaml
-  └─ results/{arm}/{cell}/seed-{seed}/initial_population.npz
-       └─ results/{arm}/{cell}/seed-{seed}/run_record.parquet
-            └─ results/{arm}/{cell}/seed-{seed}/metrics.json
+  └─ results/{problem}/{algorithm}/{arm}/{cell}/seed-{seed}/initial_population.npz
+       └─ .../run_record.parquet  (+ run_provenance.json)
+            └─ .../metrics.json
                  └─ results/summary.parquet
 ```
+
+The problem and the optimizer are part of the path rather than only of the
+parameters. Two problems, or two optimizers, over the same grid are two sets of
+results; keyed by cell alone they would overwrite one another silently. Both are
+swept lists, so one sweep can span several and land in one summary.
 
 Each stage persists an explicit artifact, so a cell is reproducible in isolation
 and an incremental re-run recomputes only what changed. The `{cell}` component

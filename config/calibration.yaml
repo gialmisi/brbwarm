@@ -11,6 +11,9 @@
 
 results_dir: results/calibration
 
+problems: [needle]
+algorithms: [nsga3]
+
 arms:
   - cold
 
@@ -30,5 +33,4 @@ factors:
 
 emo:
   engine: desdeo
-  algorithm: nsga3
   population_size: 100

@@ -122,3 +122,45 @@ def test_the_rules_are_handed_the_resolved_configuration(tmp_path):
     resolved = tmp_path / "out" / "resolved_config.yaml"
     assert resolved.is_file(), "the workflow did not write the configuration it resolved"
     assert yaml.safe_load(resolved.read_text())["emo"]["engine"] == "desdeo"
+
+
+def test_the_problem_and_optimizer_are_part_of_the_artifact_path(tmp_path):
+    """Two problems or two optimizers must not overwrite one another's results."""
+    override = tmp_path / "override.yaml"
+    override.write_text(
+        yaml.safe_dump(
+            {
+                "results_dir": str(tmp_path / "out"),
+                "problems": ["needle"],
+                "algorithms": ["nsga3", "rvea"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "snakemake",
+            "--dry-run",
+            "--quiet",
+            "rules",
+            "--snakefile",
+            str(SNAKEFILE),
+            "--directory",
+            str(REPO),
+            "--configfile",
+            str(override),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=REPO,
+    )
+    assert completed.returncode == 0, completed.stderr
+
+    config = ExperimentConfig.from_yaml(CONFIG)
+    expected = len(config.arms) * len(config.cell_ids()) * len(config.seeds)
+    counts = _job_counts(completed.stdout)
+    # One set of runs per optimizer, not one set shared between them.
+    assert counts["initial_population"] == 2 * expected
