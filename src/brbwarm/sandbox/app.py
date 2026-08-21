@@ -10,7 +10,8 @@ import streamlit as st
 
 from brbwarm.metrics.quality import score_prior
 from brbwarm.prior.brb import BRBPrior
-from brbwarm.problem.family import ProblemFamily
+from brbwarm.problem.base import ReferentialProblem
+from brbwarm.problem.registry import available_problems
 from brbwarm.sandbox import model
 from brbwarm.viz import Series, objective_cloud, objective_planes, trajectories
 
@@ -24,6 +25,9 @@ FRONT_POINTS = 400
 def _sidebar() -> model.Scenario:
     """Collect the problem and run settings."""
     st.sidebar.header("Problem")
+    problem = st.sidebar.selectbox(
+        "problem", available_problems(), index=list(available_problems()).index("needle")
+    )
     n = st.sidebar.slider("decision variables (n)", 3, 30, 10)
     k = st.sidebar.slider("key variables (k)", 2, min(n, 12), min(8, n))
     lam = st.sidebar.select_slider(
@@ -46,10 +50,11 @@ def _sidebar() -> model.Scenario:
         population_size=population_size,
         budget=budget,
         seed=int(seed),
+        problem=problem,
     )
 
 
-def _rule_editor(family: ProblemFamily, scenario: model.Scenario) -> pd.DataFrame:
+def _rule_editor(family: ReferentialProblem, scenario: model.Scenario) -> pd.DataFrame:
     """Show the rule grid and return whatever it currently holds."""
     st.subheader("The rules")
     st.caption(
@@ -102,7 +107,7 @@ def _rule_editor(family: ProblemFamily, scenario: model.Scenario) -> pd.DataFram
     )
 
 
-def _prior_summary(prior: BRBPrior, family: ProblemFamily) -> None:
+def _prior_summary(prior: BRBPrior, family: ReferentialProblem) -> None:
     """Report what the authored prior amounts to."""
     scores = score_prior(prior, family)
     believed = prior.believed_efficient_cells()
@@ -170,14 +175,15 @@ def main() -> None:
         pd.DataFrame(diagnostics).T.rename(
             columns={
                 "igd": "IGD to front",
-                "coupling": "mean coupling D",
+                "distance": "distance from the efficient set",
                 "f1_extent": "f_1 extent",
             }
         ),
         width="stretch",
     )
     st.caption(
-        "Coupling is what the prior is trying to satisfy: zero on the needle. "
+        "Distance from the efficient set is what the prior is trying to help with: "
+        "zero on it. "
         "The f_1 extent says how much of the front the population spreads over."
     )
 

@@ -25,12 +25,16 @@ therefore with the others, so the constraint cannot be satisfied one variable
 at a time without knowing ``x_1``.
 """
 
-from typing import Protocol, Self
+from typing import TYPE_CHECKING, Self
 
 import numpy as np
 
 from brbwarm.prior.rules import Referential
-from brbwarm.problem.oracle import Cell, classify, enumerate_cells
+from brbwarm.problem.base import Difficulty, ReferentialProblem
+from brbwarm.problem.oracle import Cell
+
+if TYPE_CHECKING:  # pragma: no cover - import cost only paid by type checkers
+    from desdeo.problem import Problem
 
 # Number of objectives.
 N_OBJECTIVES = 3
@@ -40,31 +44,7 @@ FILLER_OPTIMUM = 0.5
 MAX_FILLER_PENALTY = 0.25
 
 
-class Difficulty(Protocol):
-    """The attributes :meth:`ProblemFamily.from_cell` reads off a factor cell.
-
-    Declared as properties rather than plain attributes so that frozen carriers
-    satisfy it: a bare annotation demands a settable attribute.
-    """
-
-    @property
-    def n(self) -> int:
-        """Number of decision variables."""
-
-    @property
-    def k(self) -> int:
-        """Number of key variables."""
-
-    @property
-    def lam(self) -> float:
-        """Weight of the coupling term."""
-
-    @property
-    def epsilon(self) -> float:
-        """Weight of the filler term."""
-
-
-class ProblemFamily:
+class ProblemFamily(ReferentialProblem):
     """One instance of the family.
 
     Args:
@@ -105,19 +85,31 @@ class ProblemFamily:
         return cls(n=cell.n, k=cell.k, lam=cell.lam, epsilon=cell.epsilon)
 
     @property
+    def free_variables(self) -> tuple[int, ...]:
+        """Return the free variable, which traces the front."""
+        return (0,)
+
+    def distance_to_efficient_set(self, x: np.ndarray) -> np.ndarray:
+        """Return the coupling, which is zero exactly on the needle.
+
+        Args:
+            x: Decision vectors of shape ``(n_points, n)`` or ``(n,)``.
+
+        Returns:
+            Non-negative values of shape ``(n_points,)``.
+        """
+        return self.coupling(x)
+
+    def desdeo_problem(self) -> "Problem":
+        """Return this instance as a DESDEO ``Problem``."""
+        from brbwarm.problem.needle_desdeo import build_desdeo_problem
+
+        return build_desdeo_problem(self)
+
+    @property
     def n_filler(self) -> int:
         """Return how many filler variables the instance has."""
         return self.n - self.k
-
-    @property
-    def key_variables(self) -> tuple[int, ...]:
-        """Return the indices of the key variables."""
-        return tuple(range(self.k))
-
-    @property
-    def slaved_variables(self) -> tuple[int, ...]:
-        """Return the indices of the key variables slaved to ``x_1``."""
-        return tuple(range(1, self.k))
 
     def _as_matrix(self, x: np.ndarray) -> np.ndarray:
         """Return *x* as a ``(n_points, n)`` array, validating its width."""
@@ -214,52 +206,6 @@ class ProblemFamily:
         points[:, : self.k] = t[:, None]
         return points
 
-    def cell_representative(self, cell: Cell) -> np.ndarray:
-        """Return the decision vector standing for a referential cell.
-
-        Each key variable sits at the midpoint of its band; filler variables sit
-        at their optimum, so a cell is judged on its key variables alone.
-
-        Args:
-            cell: A referential pattern over the ``k`` key variables.
-
-        Returns:
-            A decision vector of shape ``(n,)``.
-
-        Raises:
-            ValueError: If *cell* does not cover exactly the key variables.
-        """
-        if len(cell) != self.k:
-            raise ValueError(f"Expected a pattern over {self.k} key variables, got {len(cell)}.")
-        point = np.full(self.n, FILLER_OPTIMUM)
-        point[: self.k] = [value.midpoint for value in cell]
-        return point
-
-    def cell_to_true_objectives(self, cell: Cell) -> np.ndarray:
-        """Return the objective vector a referential cell truly maps to.
-
-        Args:
-            cell: A referential pattern over the ``k`` key variables.
-
-        Returns:
-            An objective vector of shape ``(3,)``.
-        """
-        return self.evaluate(self.cell_representative(cell))[0]
-
-    def cell_to_true_tuple(self, cell: Cell) -> tuple[Referential, ...]:
-        """Return the referential objective tuple a cell truly maps to.
-
-        The ground truth any prior's consequents are scored against, expressed
-        in the same vocabulary a belief rule uses.
-
-        Args:
-            cell: A referential pattern over the ``k`` key variables.
-
-        Returns:
-            One referential value per objective.
-        """
-        return tuple(classify(self.cell_to_true_objectives(cell)))
-
     def efficient_cells(self) -> tuple[Cell, ...]:
         """Return the truly efficient referential cells.
 
@@ -273,7 +219,3 @@ class ProblemFamily:
             The diagonal cells, one per referential value.
         """
         return tuple((value,) * self.k for value in Referential)
-
-    def all_cells(self) -> tuple[Cell, ...]:
-        """Return every referential cell over the key variables."""
-        return enumerate_cells(self.k)

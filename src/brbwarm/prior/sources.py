@@ -22,7 +22,8 @@ the front, and the count varies over the variables slaved to it.
 import numpy as np
 
 from brbwarm.prior.rules import Referential, Rule, RuleSet
-from brbwarm.problem.family import N_OBJECTIVES, ProblemFamily
+from brbwarm.problem.base import ReferentialProblem
+from brbwarm.problem.family import N_OBJECTIVES
 
 # The experimental arms. ``cold`` supplies no rule set at all.
 ARMS: tuple[str, ...] = ("cold", "warm", "oracle", "wrong", "uninformative")
@@ -32,7 +33,7 @@ PRIOR_ARMS: tuple[str, ...] = ("warm", "oracle", "wrong", "uninformative")
 
 
 def addressed_variables(
-    family: ProblemFamily, addressed: int, rng: np.random.Generator
+    family: ReferentialProblem, addressed: int, rng: np.random.Generator
 ) -> tuple[int, ...]:
     """Choose which key variables a prior speaks about.
 
@@ -51,12 +52,17 @@ def addressed_variables(
     """
     if not 1 <= addressed <= family.k:
         raise ValueError(f"addressed must be in [1, {family.k}], got {addressed}.")
+
+    # The free variables come first. They place a region along the front, so a
+    # prior silent about them says only that a region is near the efficient set.
+    free = list(family.free_variables)
+    if addressed <= len(free):
+        return tuple(sorted(free[:addressed]))
+
     slaved = list(family.slaved_variables)
-    wanted = addressed - 1
-    chosen: np.ndarray = (
-        rng.choice(slaved, size=wanted, replace=False) if wanted else np.empty(0, dtype=int)
-    )
-    return tuple(sorted([0, *(int(v) for v in chosen)]))
+    wanted = addressed - len(free)
+    chosen: np.ndarray = rng.choice(slaved, size=wanted, replace=False)
+    return tuple(sorted([*free, *(int(index) for index in chosen)]))
 
 
 def _consequents(tuple_: tuple[Referential, ...]) -> list[dict[Referential, float]]:
@@ -69,7 +75,7 @@ def _ignorant_consequents(n_objectives: int) -> list[dict[Referential, float]]:
     return [dict.fromkeys(Referential, 0.0) for _ in range(n_objectives)]
 
 
-def _flat_prior(family: ProblemFamily) -> RuleSet:
+def _flat_prior(family: ReferentialProblem) -> RuleSet:
     """Return a prior that carries no information at all.
 
     The control that separates the benefit of the sampling machinery from the
@@ -103,7 +109,7 @@ def _flat_prior(family: ProblemFamily) -> RuleSet:
 
 
 def simulated_prior(
-    family: ProblemFamily,
+    family: ReferentialProblem,
     arm: str,
     addressed: int,
     seed: int,

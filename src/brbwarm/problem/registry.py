@@ -8,13 +8,19 @@ which a stored path otherwise cannot say.
 
 from collections.abc import Callable
 
-from brbwarm.problem.family import Difficulty, ProblemFamily
+from brbwarm.problem.base import Difficulty, ReferentialProblem
+from brbwarm.problem.dtlz2 import DTLZ2Family
+from brbwarm.problem.family import ProblemFamily
 
 # Name of the tunable three-objective family with an analytically known front.
 NEEDLE = "needle"
 
-PROBLEMS: dict[str, Callable[[Difficulty], ProblemFamily]] = {
+# Name of DESDEO's DTLZ2, read referentially.
+DTLZ2 = "dtlz2"
+
+PROBLEMS: dict[str, Callable[[Difficulty], ReferentialProblem]] = {
     NEEDLE: ProblemFamily.from_cell,
+    DTLZ2: DTLZ2Family.from_cell,
 }
 
 
@@ -23,7 +29,7 @@ def available_problems() -> tuple[str, ...]:
     return tuple(sorted(PROBLEMS))
 
 
-def family_for(problem: str, cell: Difficulty) -> ProblemFamily:
+def family_for(problem: str, cell: Difficulty) -> ReferentialProblem:
     """Build the problem *name* describes at the difficulty *cell* fixes.
 
     Args:

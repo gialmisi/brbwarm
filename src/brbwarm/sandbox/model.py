@@ -15,7 +15,8 @@ import polars as pl
 from brbwarm.prior.brb import BRBPrior
 from brbwarm.prior.initialization import cold_latin_hypercube
 from brbwarm.prior.rules import Referential, Rule, RuleSet
-from brbwarm.problem.family import N_OBJECTIVES, ProblemFamily
+from brbwarm.problem.base import ReferentialProblem
+from brbwarm.problem.family import N_OBJECTIVES
 from brbwarm.problem.registry import family_for
 
 # Marks a variable a rule says nothing about.
@@ -60,12 +61,12 @@ class Scenario:
     problem: str = "needle"
     algorithm: str = "nsga3"
 
-    def family(self) -> ProblemFamily:
+    def family(self) -> ReferentialProblem:
         """Return the problem family this scenario describes."""
         return family_for(self.problem, self)
 
 
-def variable_names(family: ProblemFamily) -> list[str]:
+def variable_names(family: ReferentialProblem) -> list[str]:
     """Return the column name for each key variable."""
     return [f"x_{index + 1}" for index in range(family.k)]
 
@@ -75,7 +76,7 @@ def objective_names() -> list[str]:
     return [f"f_{index + 1}" for index in range(N_OBJECTIVES)]
 
 
-def blank_rows(family: ProblemFamily, count: int = 1) -> list[dict[str, Any]]:
+def blank_rows(family: ReferentialProblem, count: int = 1) -> list[dict[str, Any]]:
     """Return editable rows saying nothing at all.
 
     Args:
@@ -95,7 +96,7 @@ def blank_rows(family: ProblemFamily, count: int = 1) -> list[dict[str, Any]]:
     ]
 
 
-def oracle_rows(family: ProblemFamily, addressed: int) -> list[dict[str, Any]]:
+def oracle_rows(family: ReferentialProblem, addressed: int) -> list[dict[str, Any]]:
     """Return editable rows for the truly efficient regions.
 
     The "correct rules" offered as a starting point: one row per efficient cell,
@@ -128,7 +129,7 @@ def oracle_rows(family: ProblemFamily, addressed: int) -> list[dict[str, Any]]:
     return rows
 
 
-def rule_set_from_rows(rows: list[dict[str, Any]], family: ProblemFamily) -> RuleSet:
+def rule_set_from_rows(rows: list[dict[str, Any]], family: ReferentialProblem) -> RuleSet:
     """Build a rule set from edited rows.
 
     Args:
@@ -194,7 +195,7 @@ def initial_populations(scenario: Scenario, rule_set: RuleSet) -> dict[str, np.n
 
 
 def population_diagnostics(
-    family: ProblemFamily, population: np.ndarray, front: np.ndarray
+    family: ReferentialProblem, population: np.ndarray, front: np.ndarray
 ) -> dict[str, float]:
     """Describe where a population sits before anything has evolved.
 
@@ -204,15 +205,15 @@ def population_diagnostics(
         front: The analytic front.
 
     Returns:
-        Distance to the front, how tightly the coupling is satisfied, and how
-        much of the front the population spreads across.
+        Distance to the front, how far the population sits from the efficient
+        set, and how much of the front it spreads across.
     """
     from brbwarm.metrics.convergence import igd_at
 
     objectives = family.evaluate(population)
     return {
         "igd": igd_at(objectives, front),
-        "coupling": float(family.coupling(population).mean()),
+        "distance": float(family.distance_to_efficient_set(population).mean()),
         "f1_extent": float(objectives[:, 0].max() - objectives[:, 0].min()),
     }
 
@@ -249,7 +250,7 @@ def run_arms(scenario: Scenario, populations: dict[str, np.ndarray]) -> dict[str
 
 
 def igd_curves(
-    family: ProblemFamily, records: dict[str, pl.DataFrame], front: np.ndarray
+    family: ReferentialProblem, records: dict[str, pl.DataFrame], front: np.ndarray
 ) -> dict[str, list[float]]:
     """Return the IGD trajectory of each run.
 

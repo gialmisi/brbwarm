@@ -103,7 +103,7 @@ def test_correct_rules_start_nearer_the_front_than_a_cold_start():
         for label, population in populations.items()
     }
     assert diagnostics[model.WARM]["igd"] < diagnostics[model.COLD]["igd"]
-    assert diagnostics[model.WARM]["coupling"] < diagnostics[model.COLD]["coupling"]
+    assert diagnostics[model.WARM]["distance"] < diagnostics[model.COLD]["distance"]
 
 
 @pytest.mark.slow
