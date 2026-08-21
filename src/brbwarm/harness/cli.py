@@ -20,8 +20,6 @@ import polars as pl
 
 from brbwarm import __version__
 from brbwarm.config import ExperimentConfig, FactorCell
-from brbwarm.glue.emo import effective_population_size, run_emo
-from brbwarm.glue.problem_adapter import as_desdeo_problem
 from brbwarm.harness import placeholders
 from brbwarm.harness.artifacts import (
     load_initial_population,
@@ -32,7 +30,8 @@ from brbwarm.harness.artifacts import (
     save_run_record,
 )
 from brbwarm.harness.seeds import rng
-from brbwarm.metrics import score_prior, summarise_convergence
+from brbwarm.metrics.convergence import summarise_convergence
+from brbwarm.metrics.quality import score_prior
 from brbwarm.prior.brb import BRBPrior
 from brbwarm.prior.initialization import cold_latin_hypercube
 from brbwarm.prior.sources import ARMS, PRIOR_ARMS, simulated_prior
@@ -77,6 +76,20 @@ def initial_population(args: argparse.Namespace) -> int:
     config, cell, provenance = _coordinates(args)
     generator = rng(config.base_seed, args.arm, cell.cell_id, args.seed, "initial-population")
 
+    def realised_size() -> int:
+        """Return the population size the algorithm will settle on.
+
+        Taken from the caller when supplied. Deriving it costs a DESDEO import
+        of nearly three seconds, and the value is the same for every cell of a
+        sweep, so an orchestrator computes it once and passes it down rather
+        than having each job rediscover it.
+        """
+        if args.population_size is not None:
+            return int(args.population_size)
+        from brbwarm.glue.emo import effective_population_size
+
+        return effective_population_size(config.emo)
+
     if config.emo.engine == "placeholder":
         population = placeholders.random_initial_population(
             config.emo.population_size, cell.n, generator
@@ -86,12 +99,12 @@ def initial_population(args: argparse.Namespace) -> int:
         # Built at the size the algorithm will settle on rather than the size
         # requested, so the first generation is under the same selection
         # pressure as every later one.
-        size = effective_population_size(config.emo)
+        size = realised_size()
         population = cold_latin_hypercube(size, cell.n, seed=int(generator.integers(2**32)))
         provenance["source"] = "cold:latin-hypercube"
         provenance["population_size"] = size
     elif args.arm in PRIOR_ARMS:
-        size = effective_population_size(config.emo)
+        size = realised_size()
         family = ProblemFamily.from_cell(cell)
         rule_set = simulated_prior(
             family,
@@ -142,6 +155,9 @@ def run(args: argparse.Namespace) -> int:
         record = placeholders.random_search(population, cell.budget, generator)
         provenance["algorithm"] = "placeholder:elitist-random-search"
     else:
+        from brbwarm.glue.emo import run_emo
+        from brbwarm.glue.problem_adapter import as_desdeo_problem
+
         family = ProblemFamily.from_cell(cell)
         record, emo_provenance = run_emo(
             problem=as_desdeo_problem(family),
@@ -270,6 +286,12 @@ def build_parser() -> argparse.ArgumentParser:
         "initial-population", help="Build and persist a cell's initial population."
     )
     _add_cell_arguments(population_parser)
+    population_parser.add_argument(
+        "--population-size",
+        type=int,
+        default=None,
+        help="The realised population size. Derived from the algorithm when omitted.",
+    )
     population_parser.set_defaults(handler=initial_population)
 
     run_parser = subparsers.add_parser("run", help="Run a cell's search and persist its record.")

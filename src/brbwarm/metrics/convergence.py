@@ -8,7 +8,6 @@ which one got there first.
 
 import numpy as np
 import polars as pl
-from desdeo.tools.indicators_unary import distance_indicators
 
 # Objective columns a run record carries.
 OBJECTIVE_COLUMNS = ("f_1", "f_2", "f_3")
@@ -24,6 +23,9 @@ def igd_at(objectives: np.ndarray, reference_front: np.ndarray) -> float:
     Returns:
         The IGD value; smaller is closer.
     """
+    # lazy import
+    from desdeo.tools.indicators_unary import distance_indicators
+
     return float(distance_indicators(objectives, reference_front).igd)
 
 

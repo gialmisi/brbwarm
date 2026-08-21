@@ -10,10 +10,13 @@ all three objectives, which is both cheaper and closer to how the family is
 written down.
 """
 
-from desdeo.problem import ExtraFunction, Objective, Problem, Variable
+from typing import TYPE_CHECKING
 
 from brbwarm.glue.population import variable_symbols
 from brbwarm.problem.family import FILLER_OPTIMUM, ProblemFamily
+
+if TYPE_CHECKING:
+    from desdeo.problem import Problem
 
 # Symbols of the shared terms inside the generated problem.
 COUPLING_SYMBOL = "D"
@@ -38,7 +41,7 @@ def _filler_expression(family: ProblemFamily, symbols: list[str]) -> str:
     return f"({squares}) / {family.n_filler}"
 
 
-def as_desdeo_problem(family: ProblemFamily, name: str = "brbwarm-needle") -> Problem:
+def as_desdeo_problem(family: ProblemFamily, name: str = "brbwarm-needle") -> "Problem":
     """Wrap a problem family as a DESDEO ``Problem``.
 
     Args:
@@ -50,6 +53,9 @@ def as_desdeo_problem(family: ProblemFamily, name: str = "brbwarm-needle") -> Pr
         objectives ``f_1, f_2, f_3``, numerically identical to
         :meth:`~brbwarm.problem.family.ProblemFamily.evaluate`.
     """
+    # Lazy import
+    from desdeo.problem import ExtraFunction, Objective, Problem, Variable
+
     symbols = variable_symbols(family.n)
     shared = f"{family.lam} * {COUPLING_SYMBOL} + {family.epsilon} * {FILLER_SYMBOL}"
     objective_expressions = [

@@ -25,7 +25,7 @@ factors:
   lambda: [0.5, 2.0, 8.0, 20.0]
   epsilon: [0.01]
   quality: [1.0]     # inert for the cold arm
-  addressed: [8]     # inert for the cold arm
+  addressed: [1]     # inert for the cold arm, and valid at every k swept above
   budget: [50, 200]
 
 emo:

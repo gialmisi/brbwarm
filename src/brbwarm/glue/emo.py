@@ -13,17 +13,16 @@ would be missing the point that the arms actually differ at.
 """
 
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import polars as pl
-from desdeo.emo.options import algorithms as desdeo_algorithms
-from desdeo.emo.options.generator import ArchiveGeneratorOptions
-from desdeo.emo.options.templates import emo_constructor
-from desdeo.problem import Problem
 
 from brbwarm.config import EMOConfig
 from brbwarm.glue.population import population_to_frame, variable_symbols
+
+if TYPE_CHECKING:
+    from desdeo.problem import Problem
 
 #: Algorithm used when the configuration does not name one. NSGA-III is the
 #: standard front-approximating template, and the one DESDEO's own defaults
@@ -75,6 +74,8 @@ def _options_factory(algorithm: str) -> Callable[[], Any]:
     Raises:
         ValueError: If DESDEO exposes no such factory.
     """
+    from desdeo.emo.options import algorithms as desdeo_algorithms
+
     factory = getattr(desdeo_algorithms, f"{algorithm}_options", None)
     if factory is None:
         available = sorted(
@@ -87,7 +88,7 @@ def _options_factory(algorithm: str) -> Callable[[], Any]:
 
 
 def run_emo(
-    problem: Problem,
+    problem: "Problem",
     initial_population: np.ndarray,
     emo_config: EMOConfig,
     budget: int,
@@ -112,6 +113,9 @@ def run_emo(
     """
     if budget <= 0:
         raise ValueError(f"budget must be positive, got {budget}.")
+
+    from desdeo.emo.options.generator import ArchiveGeneratorOptions
+    from desdeo.emo.options.templates import emo_constructor
 
     algorithm = emo_config.algorithm or DEFAULT_ALGORITHM
     options = _options_factory(algorithm)()
@@ -158,7 +162,7 @@ def run_emo(
 
 
 def _evaluate_initial(
-    problem: Problem,
+    problem: "Problem",
     initial_population: np.ndarray,
     symbols: list[str],
     columns: list[str],
