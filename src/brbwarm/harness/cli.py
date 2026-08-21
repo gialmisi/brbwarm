@@ -257,6 +257,43 @@ def calibration_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def sandbox(args: argparse.Namespace) -> int:
+    """Serve the interactive prior sandbox.
+
+    Streamlit owns its own process and argument handling, so this hands the app
+    module over to its launcher rather than calling into it.
+
+    Args:
+        args: Where to bind.
+
+    Returns:
+        A process exit status.
+    """
+    import sys
+    from pathlib import Path as _Path
+
+    from streamlit.web import cli as streamlit_cli
+
+    app = _Path(__file__).resolve().parent.parent / "sandbox" / "app.py"
+    sys.argv = [
+        "streamlit",
+        "run",
+        str(app),
+        "--server.address",
+        args.host,
+        "--server.port",
+        str(args.port),
+        # Headless, or a first run stops at Streamlit's email prompt and never
+        # starts serving. It prints the URL to open either way.
+        "--server.headless",
+        "true",
+        "--browser.gatherUsageStats",
+        "false",
+    ]
+    status: int = streamlit_cli.main()
+    return status
+
+
 def dashboard(args: argparse.Namespace) -> int:
     """Serve the interactive view over a results tree.
 
@@ -337,6 +374,13 @@ def build_parser() -> argparse.ArgumentParser:
     dashboard_parser.add_argument("--host", default="127.0.0.1")
     dashboard_parser.add_argument("--port", default=8050, type=int)
     dashboard_parser.set_defaults(handler=dashboard)
+
+    sandbox_parser = subparsers.add_parser(
+        "sandbox", help="Author a prior and see what it does to a run."
+    )
+    sandbox_parser.add_argument("--host", default="127.0.0.1")
+    sandbox_parser.add_argument("--port", default=8501, type=int)
+    sandbox_parser.set_defaults(handler=sandbox)
 
     return parser
 

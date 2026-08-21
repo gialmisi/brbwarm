@@ -206,7 +206,8 @@ def test_the_three_dimensional_view_is_still_available(results):
 
 def test_projections_cover_all_three_objective_planes(results):
     pytest.importorskip("dash")
-    from brbwarm.dashboard.app import OBJECTIVE_PLANES, projection_figure
+    from brbwarm.dashboard.app import projection_figure
+    from brbwarm.viz import OBJECTIVE_PLANES
 
     runs = discover_runs(results)
     figure = projection_figure(runs, {}, None)

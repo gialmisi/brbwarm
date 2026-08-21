@@ -165,6 +165,29 @@ figure come from an unpinned resolution, and never report a mixture of the two
 modes: delete `results/` and re-run rather than topping up pinned results with
 development ones.
 
+## Sandbox
+
+An interactive way to author a prior yourself and watch what it does:
+
+```sh
+uv sync --extra viz
+uv run brbwarm sandbox        # http://127.0.0.1:8501
+```
+
+Rules are edited as a grid: one row per rule, one column per key variable
+holding `low`, `medium`, `high`, or `-` for a variable the rule says nothing
+about, plus a consequent per objective and a weight. The grid can be seeded
+from the truly efficient regions (as the best a trustworthy expert could do)
+or started blank and written by hand. Rules need not name the same variables as
+one another.
+
+It then shows the initial population that prior produces beside the one a cold
+Latin hypercube gives, with the distance to the front and the mean coupling for
+each, and will run the optimizer from both on request.
+
+`brbwarm.sandbox.model` holds everything that is not display, so the same rule
+grids and populations can be built from a notebook or a test.
+
 ## Dashboard
 
 An interactive view over a results tree, for inspecting where a population sits
