@@ -92,7 +92,8 @@ def score_prior(prior: object, family: object) -> dict[str, float]:
         The overlap measures, plus the coverage the prior actually achieved.
     """
     believed = prior.believed_efficient_cells()  # type: ignore[attr-defined]
-    addressed = prior.attributes  # type: ignore[attr-defined]
+    # What the prior mentions
+    addressed = prior.rule_set.addressed_variables  # type: ignore[attr-defined]
     truly_efficient = project_all(family.efficient_cells(), addressed)  # type: ignore[attr-defined]
 
     scores = cell_overlap(believed, truly_efficient)

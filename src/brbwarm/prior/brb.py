@@ -112,7 +112,13 @@ class BRBPrior:
         Returns:
             A prior whose parameters encode *rule_set*.
         """
-        attributes = rule_set.addressed_variables
+        # Every decision variable becomes an attribute, not only the ones some
+        # rule names. A variable nobody mentions carries zero weight in every
+        # rule, so it changes nothing about what the prior currently believes.
+        # It is there because training will consume run records covering all of
+        # them, and a variable absent from the rule base could never become
+        # relevant however clearly the data spoke about it.
+        attributes = tuple(range(rule_set.n_variables))
         points = _referential_points()
         members = list(Referential)
         n_rules = len(rule_set.rules)
@@ -322,18 +328,41 @@ class BRBPrior:
         """
         raise NotImplementedError("Declared for the learning mode; unused so far.")
 
-    def render_rules(self) -> str:
+    def render_rules(self, threshold: float = 0.001) -> str:
         """Return a human-readable rendering of the rule base.
 
+        Only the variables a rule actually constrains are shown. Every decision
+        variable is an attribute, so listing them all would bury each rule's two
+        or three real conditions among a dozen it is indifferent to.
+
+        Args:
+            threshold: Belief mass below which a consequent value is omitted.
+
         Returns:
-            One block per objective, naming the decision variables the rules
-            address rather than the model's internal attribute positions.
+            One block per objective.
         """
-        names = [f"x_{variable + 1}" for variable in self.attributes]
+        members = list(Referential)
         blocks = []
         for objective, model in enumerate(self.models):
-            rendered = model.rule_base.describe_all_rules(
-                attribute_names=names, consequent_name=f"f_{objective + 1}"
-            )
-            blocks.append(f"# objective f_{objective + 1}\n{rendered}")
+            base = model.rule_base
+            lines = []
+            for k in range(base.n_rules):
+                conditions = [
+                    f"x_{self.attributes[i] + 1} is {members[int(base.rule_antecedent_indices[k, i])].value}"
+                    for i in range(base.n_attributes)
+                    if base.attribute_weights[k, i] > 0
+                ]
+                beliefs = ", ".join(
+                    f"{members[n].value}: {base.belief_degrees[k, n]:.3f}"
+                    for n in range(base.n_consequents)
+                    if base.belief_degrees[k, n] >= threshold
+                )
+                unassigned = self.ignorance[k, objective]
+                unknown = f", unknown: {unassigned:.3f}" if unassigned > threshold else ""
+                lines.append(
+                    f"Rule {k}: IF {' AND '.join(conditions) or 'anything'} "
+                    f"THEN f_{objective + 1} = {{{beliefs}{unknown}}} "
+                    f"[w={base.rule_weights[k]:.3f}]"
+                )
+            blocks.append(f"# objective f_{objective + 1}\n" + "\n".join(lines))
         return "\n\n".join(blocks)

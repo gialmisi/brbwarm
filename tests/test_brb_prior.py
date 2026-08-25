@@ -44,7 +44,24 @@ def test_construction_keeps_the_rule_base_sparse(family):
     assert prior.models[0].rule_base.n_rules < len(family.all_cells())
 
 
-def test_an_unaddressed_variable_gets_no_attribute_weight():
+def test_every_variable_becomes_an_attribute():
+    """Including ones no rule names, so training can later find them relevant."""
+    rules = [
+        Rule(
+            antecedent={0: Referential.LOW, 3: Referential.HIGH},
+            consequents=[{Referential.LOW: 1.0}] * 3,
+        ),
+        Rule(antecedent={0: Referential.HIGH}, consequents=[{Referential.HIGH: 1.0}] * 3),
+    ]
+    prior = BRBPrior.construct_from_rules(RuleSet(n_variables=5, n_objectives=3, rules=rules))
+
+    assert prior.attributes == (0, 1, 2, 3, 4)
+    assert prior.models[0].rule_base.n_attributes == 5
+    # What the prior speaks about is a separate, smaller thing.
+    assert prior.rule_set.addressed_variables == (0, 3)
+
+
+def test_a_variable_a_rule_does_not_name_carries_no_weight_in_it():
     """That is how a rule says nothing about a variable rather than a value."""
     rules = [
         Rule(
@@ -56,10 +73,59 @@ def test_an_unaddressed_variable_gets_no_attribute_weight():
     prior = BRBPrior.construct_from_rules(RuleSet(n_variables=5, n_objectives=3, rules=rules))
 
     weights = prior.models[0].rule_base.attribute_weights
-    assert prior.attributes == (0, 3)
-    # First rule addresses both attributes, second only the first.
-    np.testing.assert_allclose(weights[0], [1.0, 1.0])
-    np.testing.assert_allclose(weights[1], [1.0, 0.0])
+    np.testing.assert_allclose(weights[0], [1.0, 0.0, 0.0, 1.0, 0.0])
+    np.testing.assert_allclose(weights[1], [1.0, 0.0, 0.0, 0.0, 0.0])
+    # A variable nobody names carries no weight anywhere.
+    np.testing.assert_allclose(weights[:, 1], 0.0)
+
+
+def test_a_variable_nobody_names_changes_nothing(family):
+    """It is present for training's sake, and inert until then."""
+    named = [
+        Rule(
+            antecedent=dict(enumerate(cell)),
+            consequents=[{value: 1.0} for value in family.cell_to_true_tuple(cell)],
+        )
+        for cell in family.efficient_cells()
+    ]
+    narrow = BRBPrior.construct_from_rules(
+        RuleSet(n_variables=family.k, n_objectives=3, rules=named)
+    )
+    wide = BRBPrior.construct_from_rules(RuleSet(n_variables=family.n, n_objectives=3, rules=named))
+
+    assert wide.models[0].rule_base.n_attributes > narrow.models[0].rule_base.n_attributes
+    np.testing.assert_allclose(wide.predicted_objectives(), narrow.predicted_objectives())
+    assert wide.believed_efficient_cells() == narrow.believed_efficient_cells()
+
+
+def test_rendering_omits_the_variables_a_rule_is_indifferent_to():
+    """Every variable is an attribute, so listing them all would bury the rule."""
+    rules = [
+        Rule(
+            antecedent={0: Referential.LOW, 3: Referential.HIGH},
+            consequents=[{Referential.LOW: 1.0}] * 3,
+        )
+    ]
+    rendered = BRBPrior.construct_from_rules(
+        RuleSet(n_variables=8, n_objectives=3, rules=rules)
+    ).render_rules()
+
+    assert "x_1 is low AND x_4 is high" in rendered
+    for silent in ("x_2", "x_3", "x_5", "x_6", "x_7", "x_8"):
+        assert silent not in rendered
+
+
+def test_rendering_shows_unassigned_belief_as_unknown():
+    rules = [
+        Rule(
+            antecedent={0: Referential.LOW},
+            consequents=[{Referential.LOW: 1.0}, {Referential.HIGH: 1.0}, {}],
+        )
+    ]
+    rendered = BRBPrior.construct_from_rules(
+        RuleSet(n_variables=4, n_objectives=3, rules=rules)
+    ).render_rules()
+    assert "unknown: 1.000" in rendered
 
 
 def test_one_model_per_objective_shares_the_antecedents(family):

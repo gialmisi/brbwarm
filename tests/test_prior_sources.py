@@ -237,3 +237,17 @@ def test_a_free_variable_is_still_privileged_where_one_exists():
 
     dtlz2 = DTLZ2Family(n=10, k=8)
     assert addressed_variables(dtlz2, 2, np.random.default_rng(0)) == (0, 1)
+
+
+def test_scoring_uses_what_the_prior_says_not_what_its_rule_base_holds():
+    """Scoring is conditional on what the prior speaks about.
+
+    Every variable is an attribute now, so scoring against those would compare a
+    partial prior with the full pattern and punish it for silence.
+    """
+    prior = _prior("warm", addressed=2)
+    scores = score_prior(prior, FAMILY)
+
+    assert prior.models[0].rule_base.n_attributes == FAMILY.n
+    assert scores["addressed_variables"] == 2
+    assert scores["precision"] == 1.0
