@@ -13,6 +13,7 @@ replaying the ones around it.
 import argparse
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +36,37 @@ from brbwarm.metrics.quality import score_prior
 from brbwarm.prior.brb import BRBPrior
 from brbwarm.prior.initialization import cold_latin_hypercube
 from brbwarm.prior.sources import ARMS, PRIOR_ARMS, simulated_prior
+from brbwarm.problem.reference import (
+    DEFAULT_ALGORITHMS as REFERENCE_ALGORITHMS,
+)
+from brbwarm.problem.reference import (
+    DEFAULT_DIRECTORY as REFERENCE_DIRECTORY,
+)
+from brbwarm.problem.reference import (
+    DEFAULT_GENERATIONS as REFERENCE_GENERATIONS,
+)
+from brbwarm.problem.reference import (
+    DEFAULT_POPULATION as REFERENCE_POPULATION,
+)
+from brbwarm.problem.reference import (
+    DEFAULT_SEEDS as REFERENCE_SEEDS,
+)
 from brbwarm.problem.registry import available_problems, family_for
+
+
+@dataclass(frozen=True)
+class _Dimensions:
+    """The little a problem constructor needs when there is no factor cell."""
+
+    n: int
+    k: int
+    lam: float = 0.0
+    epsilon: float = 0.0
+
+    @classmethod
+    def of(cls, n: int, k: int | None) -> "_Dimensions":
+        """Return dimensions where the key variables default to every variable."""
+        return cls(n=n, k=n if k is None else k)
 
 
 def _add_cell_arguments(parser: argparse.ArgumentParser) -> None:
@@ -237,6 +268,47 @@ def summarise(args: argparse.Namespace) -> int:
     return 0
 
 
+def reference_front(args: argparse.Namespace) -> int:
+    """Approximate a problem's front and keep it.
+
+    Done once per problem instance, not per run: an approximated front is the
+    reference every later measurement is taken against, and regenerating it with
+    different settings makes results from either side incomparable.
+
+    Args:
+        args: Which problem to approximate, at what size, and how hard to look.
+
+    Returns:
+        A process exit status.
+    """
+    from brbwarm.problem.reference import (
+        front_path,
+        generate_reference_front,
+        save_reference_front,
+    )
+
+    family = family_for(args.problem, _Dimensions.of(args.n, args.k))
+    path = front_path(args.problem, family.instance_key, args.directory)
+    if path.exists() and not args.overwrite:
+        raise ValueError(
+            f"A reference front already exists at {path}. Measurements taken "
+            f"against it would not be comparable with ones taken against a new "
+            f"one; pass --overwrite only if that is understood."
+        )
+
+    front = generate_reference_front(
+        family,
+        args.problem,
+        algorithms=tuple(args.algorithms),
+        population_size=args.population_size,
+        generations=args.generations,
+        seeds=tuple(args.seeds),
+    )
+    save_reference_front(path, front)
+    print(f"{path} ({len(front)} points)")
+    return 0
+
+
 def calibration_report(args: argparse.Namespace) -> int:
     """Render a calibration sweep to a report with figures.
 
@@ -375,6 +447,24 @@ def build_parser() -> argparse.ArgumentParser:
     summarise_parser.add_argument("--out", required=True, type=Path, help="Table to write.")
     summarise_parser.add_argument("--metrics", required=True, nargs="+", type=Path)
     summarise_parser.set_defaults(handler=summarise)
+
+    front_parser = subparsers.add_parser(
+        "reference-front", help="Approximate and store a problem's front."
+    )
+    front_parser.add_argument("--problem", required=True)
+    front_parser.add_argument("--n", required=True, type=int, help="Decision variables.")
+    front_parser.add_argument("--k", type=int, default=None, help="Key variables; defaults to n.")
+    front_parser.add_argument("--algorithms", nargs="+", default=list(REFERENCE_ALGORITHMS))
+    front_parser.add_argument("--seeds", nargs="+", type=int, default=list(REFERENCE_SEEDS))
+    front_parser.add_argument("--population-size", type=int, default=REFERENCE_POPULATION)
+    front_parser.add_argument("--generations", type=int, default=REFERENCE_GENERATIONS)
+    front_parser.add_argument("--directory", type=Path, default=REFERENCE_DIRECTORY)
+    front_parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Replace an existing front, making earlier measurements incomparable.",
+    )
+    front_parser.set_defaults(handler=reference_front)
 
     report_parser = subparsers.add_parser(
         "calibration-report", help="Render a calibration sweep to a report with figures."

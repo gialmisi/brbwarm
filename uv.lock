@@ -610,7 +610,7 @@ wheels = [
 
 [[package]]
 name = "desdeo"
-version = "2.6.0"
+version = "2.7.0"
 source = { editable = "../DESDEO" }
 dependencies = [
     { name = "bayesian-optimization" },

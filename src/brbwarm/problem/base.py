@@ -142,6 +142,18 @@ class ReferentialProblem(ABC):
     def desdeo_problem(self) -> "Problem":
         """Return this problem as a DESDEO ``Problem``."""
 
+    @property
+    def instance_key(self) -> str:
+        """Return what distinguishes this instance from others of the problem.
+
+        Used to name a cached reference front, which is only valid for the
+        instance it was built from. The default names the dimension, which is
+        all that varies for a problem whose objectives are fixed. One whose
+        objectives depend on more (the needle's coupling weight changes what
+        the front is reached from, though not where it is) should say so.
+        """
+        return f"n{self.n}"
+
     def bounds(self, num_points: int = 500) -> tuple[np.ndarray, np.ndarray]:
         """Return the ideal and nadir of the front, one component per objective.
 
