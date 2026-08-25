@@ -180,6 +180,10 @@ figure come from an unpinned resolution, and never report a mixture of the two
 modes: delete `results/` and re-run rather than topping up pinned results with
 development ones.
 
+Every artifact records the version and commit of each library that produced it,
+whichever mode it ran in, with a `-dirty` marker when a working copy had
+uncommitted changes.
+
 ## Sandbox
 
 An interactive way to author a prior yourself and watch what it does:

@@ -247,3 +247,13 @@ def test_an_unknown_problem_is_refused_before_anything_is_written(config_path, t
     with pytest.raises(ValueError, match="Unknown problem 'no-such-problem'"):
         main(["initial-population", *args])
     assert not out.exists()
+
+
+def test_metrics_carry_the_library_provenance(config_path, tmp_path):
+    _real_config(config_path)
+    computed = json.loads(_run_cell(config_path, tmp_path)[2].read_text(encoding="utf-8"))
+    assert computed["desdeo_version"]
+    assert computed["desdeo_brb_version"]
+    assert computed["brbwarm_version"]
+    # Present as keys even when an install records no commit.
+    assert "desdeo_commit" in computed

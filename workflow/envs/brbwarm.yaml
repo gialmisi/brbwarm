@@ -14,8 +14,10 @@ dependencies:
   - python=3.12
   - pip
   - pip:
-      # industrial-optimization-group/DESDEO @ master, v2.6.0
-      - git+https://github.com/industrial-optimization-group/DESDEO.git@140757b2e26d749b90cdef1ad765a85bc2c4ea2f
+      # industrial-optimization-group/DESDEO @ master, v2.7.0. Bumped from
+      # 140757b2: that release changed the crossover and mutation defaults of
+      # every algorithm, so results either side of it are not comparable.
+      - git+https://github.com/industrial-optimization-group/DESDEO.git@8c868f9d20db62559f54e888c88e80767c3ff976
       # gialmisi/desdeo-brb @ master, v1.0.1
       - git+https://github.com/gialmisi/desdeo-brb.git@79e71031fa8b896d5cce8f9eae254e6e9f5e84b0
       # This repository, so the `brbwarm` entry point the rules call exists.

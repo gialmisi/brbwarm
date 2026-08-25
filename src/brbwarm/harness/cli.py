@@ -30,6 +30,7 @@ from brbwarm.harness.artifacts import (
     save_metrics,
     save_run_record,
 )
+from brbwarm.harness.environment import library_provenance
 from brbwarm.harness.seeds import rng
 from brbwarm.metrics.convergence import summarise_convergence
 from brbwarm.metrics.quality import score_prior
@@ -98,7 +99,8 @@ def _coordinates(args: argparse.Namespace) -> tuple[ExperimentConfig, FactorCell
         "cell": cell.cell_id,
         "seed": args.seed,
         "engine": config.emo.engine,
-        "brbwarm_version": __version__,
+        # Which libraries produced this
+        **library_provenance(),
     }
     return config, cell, provenance
 
