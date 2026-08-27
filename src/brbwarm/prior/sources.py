@@ -72,6 +72,52 @@ def _consequents(tuple_: tuple[Referential, ...]) -> list[dict[Referential, floa
     return [{value: 1.0} for value in tuple_]
 
 
+def voiced_objectives(n_objectives: int, voiced: int, rng: np.random.Generator) -> tuple[int, ...]:
+    """Choose which objectives one rule speaks about.
+
+    Drawn per rule rather than fixed across the prior: an expert who knows a
+    region tends to know some things about it, not the same things about every
+    region.
+
+    Args:
+        n_objectives: How many objectives the problem has.
+        voiced: How many of them this rule comments on, from one up.
+        rng: Seeded generator.
+
+    Returns:
+        Objective indices, ascending.
+
+    Raises:
+        ValueError: If *voiced* is outside ``[1, n_objectives]``.
+    """
+    if not 1 <= voiced <= n_objectives:
+        raise ValueError(f"voiced must be in [1, {n_objectives}], got {voiced}.")
+    chosen = rng.choice(n_objectives, size=voiced, replace=False)
+    return tuple(sorted(int(index) for index in chosen))
+
+
+def _partial_consequents(
+    tuple_: tuple[Referential, ...], voiced: tuple[int, ...]
+) -> list[dict[Referential, float]]:
+    """Return consequents asserting *tuple_* only where *voiced* says so.
+
+    An objective left out is given no belief at all rather than a guess. That
+    is what the prior reads as silence, and silence is excluded from the
+    dominance comparison rather than counted as a claim of "medium".
+
+    Args:
+        tuple_: The referential objective tuple the rule is about.
+        voiced: Which objectives the rule speaks about.
+
+    Returns:
+        One consequent per objective, in order.
+    """
+    return [
+        {value: 1.0} if index in set(voiced) else dict.fromkeys(Referential, 0.0)
+        for index, value in enumerate(tuple_)
+    ]
+
+
 def _ignorant_consequents(n_objectives: int) -> list[dict[Referential, float]]:
     """Return consequents that assert nothing at all."""
     return [dict.fromkeys(Referential, 0.0) for _ in range(n_objectives)]
@@ -116,6 +162,8 @@ def simulated_prior(
     addressed: int,
     seed: int,
     quality: float = 1.0,
+    regions: int | None = None,
+    voiced: int | None = None,
 ) -> RuleSet:
     """Generate a rule set of controlled scope.
 
@@ -123,19 +171,26 @@ def simulated_prior(
         family: The problem the prior refers to, supplying the ground truth the
             prior is built to agree or disagree with.
         arm: One of `PRIOR_ARMS`.
-        addressed: How many key variables to comment on. Ignored by the
-            ``oracle`` arm, which comments on all of them.
+        addressed: How many key variables each rule's antecedent names, from one
+            up to ``k``. Ignored by the ``oracle`` arm, which names all of them.
         seed: Seed for the generator.
         quality: Fraction of the prior's cells that are truly efficient. Left at
             one for every arm but ``wrong``, which fixes it at zero: the expert
             is trusted, so error is a control and not an axis.
+        regions: How many regions the prior describes, from one up to the number
+            of efficient cells. ``None`` describes every one of them, which is
+            what the ``oracle`` arm always does.
+        voiced: How many objectives each rule's consequent speaks about, from
+            one up to the number of objectives. ``None`` speaks about all of
+            them, which is what the ``oracle`` arm always does. An objective a
+            rule leaves out is given no belief rather than a guess.
 
     Returns:
         The generated rule set.
 
     Raises:
-        ValueError: If *arm* is not an arm that uses a prior, or *quality* is
-            outside ``[0, 1]``.
+        ValueError: If *arm* is not an arm that uses a prior, if *quality* is
+            outside ``[0, 1]``, or if *regions* or *voiced* is out of range.
     """
     if arm not in PRIOR_ARMS:
         raise ValueError(f"Arm {arm!r} does not use a prior; expected one of {PRIOR_ARMS}.")
@@ -143,7 +198,8 @@ def simulated_prior(
         raise ValueError(f"quality must be in [0, 1], got {quality}.")
 
     if arm == "oracle":
-        quality, addressed = 1.0, family.k
+        # The ceiling: everything knowable, said in full.
+        quality, addressed, regions, voiced = 1.0, family.k, None, None
     elif arm == "wrong":
         quality = 0.0
     elif arm == "warm":
@@ -156,10 +212,16 @@ def simulated_prior(
     truly_efficient = list(family.efficient_cells())
     all_cells = list(family.all_cells())
     inefficient = [cell for cell in all_cells if cell not in set(truly_efficient)]
-    n_rules = len(truly_efficient)
 
     if arm == "uninformative":
         return _flat_prior(family)
+
+    n_rules = len(truly_efficient) if regions is None else regions
+    if not 1 <= n_rules <= len(truly_efficient):
+        raise ValueError(f"regions must be in [1, {len(truly_efficient)}], got {n_rules}.")
+    n_voiced = N_OBJECTIVES if voiced is None else voiced
+    if not 1 <= n_voiced <= N_OBJECTIVES:
+        raise ValueError(f"voiced must be in [1, {N_OBJECTIVES}], got {n_voiced}.")
 
     n_correct = int(round(quality * n_rules))
     named = [truly_efficient[i] for i in rng.permutation(len(truly_efficient))[:n_correct]]
@@ -177,10 +239,11 @@ def simulated_prior(
     borrowed = 0
     for cell in named:
         if cell in efficient:
-            consequents = _consequents(family.cell_to_true_tuple(cell))
+            tuple_ = family.cell_to_true_tuple(cell)
         else:
-            consequents = _consequents(attractive[borrowed % len(attractive)])
+            tuple_ = attractive[borrowed % len(attractive)]
             borrowed += 1
+        consequents = _partial_consequents(tuple_, voiced_objectives(N_OBJECTIVES, n_voiced, rng))
         rules.append(
             Rule(
                 antecedent={variable: cell[variable] for variable in variables},
@@ -197,5 +260,8 @@ def simulated_prior(
         n_variables=family.n,
         n_objectives=N_OBJECTIVES,
         rules=list(unique.values()),
-        provenance=f"simulated:{arm}:addressed={len(variables)}:quality={quality:g}",
+        provenance=(
+            f"simulated:{arm}:regions={len(unique)}:addressed={len(variables)}"
+            f":voiced={n_voiced}:quality={quality:g}"
+        ),
     )

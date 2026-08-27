@@ -209,10 +209,17 @@ class ReferentialProblem(ABC):
         The ground truth a prior's consequents are scored against, expressed in
         the same vocabulary a belief rule uses.
 
+        A cell representative need not lie on the front, so a value can fall
+        outside the range. Those clamp to the nearest band, which reads as being
+        at least as bad as anything the front holds.
+
         Args:
             cell: A referential pattern over the ``k`` key variables.
 
         Returns:
             One referential value per objective.
         """
-        return tuple(classify(self.cell_to_true_objectives(cell)))
+        lower, upper = self.bounds()
+        span = np.where(upper > lower, upper - lower, 1.0)
+        normalised = (self.cell_to_true_objectives(cell) - lower) / span
+        return tuple(classify(normalised))
