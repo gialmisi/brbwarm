@@ -1,0 +1,19 @@
+{
+  "algorithms": [
+    "nsga3",
+    "rvea",
+    "nsga2"
+  ],
+  "front_points": 2745,
+  "generations": 2000,
+  "instance": "n5",
+  "pooled_solutions": 3273,
+  "population_size": 990,
+  "population_size_requested": 1000,
+  "problem": "crashworthiness",
+  "seeds": [
+    1,
+    2,
+    3
+  ]
+}

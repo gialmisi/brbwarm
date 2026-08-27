@@ -7,8 +7,10 @@ which a stored path otherwise cannot say.
 """
 
 from collections.abc import Callable
+from functools import partial
 
 from brbwarm.problem.base import Difficulty, ReferentialProblem
+from brbwarm.problem.boxed import BoxedProblem
 from brbwarm.problem.dtlz2 import DTLZ2Family
 from brbwarm.problem.family import ProblemFamily
 
@@ -18,9 +20,22 @@ NEEDLE = "needle"
 # Name of DESDEO's DTLZ2, read referentially.
 DTLZ2 = "dtlz2"
 
+# Name of DESDEO's vehicle crashworthiness problem, read referentially. Five
+# member thicknesses in millimetres against mass, acceleration and intrusion.
+CRASHWORTHINESS = "crashworthiness"
+
+
+def _crashworthiness() -> "Problem":  # noqa: F821
+    """Return DESDEO's vehicle crashworthiness problem, imported on demand."""
+    from desdeo.problem.testproblems import vehicle_crashworthiness
+
+    return vehicle_crashworthiness()
+
+
 PROBLEMS: dict[str, Callable[[Difficulty], ReferentialProblem]] = {
     NEEDLE: ProblemFamily.from_cell,
     DTLZ2: DTLZ2Family.from_cell,
+    CRASHWORTHINESS: partial(BoxedProblem.from_cell, CRASHWORTHINESS, _crashworthiness),
 }
 
 

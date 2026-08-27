@@ -20,7 +20,7 @@ import numpy as np
 import polars as pl
 
 from brbwarm.config import EMOConfig
-from brbwarm.glue.population import population_to_frame, variable_symbols
+from brbwarm.glue.population import population_to_frame
 
 if TYPE_CHECKING:
     from desdeo.problem import Problem
@@ -197,7 +197,12 @@ def run_emo(
         vector_options.number_of_vectors = emo_config.population_size
         vector_options.lattice_resolution = None
 
-    symbols = variable_symbols(initial_population.shape[1])
+    symbols = [variable.symbol for variable in problem.variables]
+    if len(symbols) != initial_population.shape[1]:
+        raise ValueError(
+            f"{problem.name} has {len(symbols)} variables, but the initial population "
+            f"has {initial_population.shape[1]} columns."
+        )
     template.generator = ArchiveGeneratorOptions(
         solutions=population_to_frame(initial_population, symbols), outputs=pl.DataFrame()
     )
