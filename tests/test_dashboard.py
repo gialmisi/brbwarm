@@ -20,7 +20,7 @@ from brbwarm.dashboard.data import (
     varying_fields,
 )
 
-CELL = "n-4_k-2_lam-0.1_epsilon-0.01_quality-1.0_addressed-2_budget-3"
+CELL = "n-4_k-2_lam-0.1_epsilon-0.01_quality-1.0_regions-1_addressed-2_budget-3"
 
 
 def _write_run(

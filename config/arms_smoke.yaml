@@ -25,7 +25,8 @@ factors:
   lambda: [8.0]
   epsilon: [0.01]
   quality: [1.0]              # the expert is trusted; only `wrong` departs from this
-  addressed: [1, 2, 3, 5, 8]  # key variables commented on
+  regions: [3]                # regions described, i.e. how many rules
+  addressed: [1, 2, 3, 5, 8]  # key variables each rule comments on
   budget: [200]
 
 emo:

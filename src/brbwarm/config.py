@@ -19,7 +19,7 @@ _PAIR_SEP = "_"
 _KV_SEP = "-"
 # Field order used when building and parsing a cell identifier. Module-level
 # rather than a class attribute: pydantic claims leading-underscore names.
-_ID_FIELDS = ("n", "k", "lam", "epsilon", "quality", "addressed", "budget")
+_ID_FIELDS = ("n", "k", "lam", "epsilon", "quality", "regions", "addressed", "budget")
 
 
 class FactorCell(BaseModel):
@@ -36,7 +36,10 @@ class FactorCell(BaseModel):
         epsilon: Weight of the filler term ``Q(x)``.
         quality: Prior quality, the intended overlap with the oracle's efficient
             cells, in ``[0, 1]``.
-        addressed: How many key variables the prior comments on, from one up
+        regions: How many regions the prior describes, from one up. A count of
+            rules: how many parts of the design space a domain expert is able
+            to say something about at all.
+        addressed: How many key variables each rule comments on, from one up
             to *k*. A count rather than a fraction: the quantity of interest is
             how many variables a domain expert can say something about, and
             that is usually a small number.
@@ -50,6 +53,7 @@ class FactorCell(BaseModel):
     lam: float = Field(ge=0.0, alias="lambda")
     epsilon: float = Field(ge=0.0)
     quality: float = Field(ge=0.0, le=1.0)
+    regions: int = Field(ge=1)
     addressed: int = Field(ge=1)
     budget: int = Field(gt=0)
 
@@ -59,13 +63,27 @@ class FactorCell(BaseModel):
             raise ValueError(
                 f"addressed must not exceed k, got addressed={self.addressed} and k={self.k}."
             )
+        # Naming `addressed` variables in three bands admits at most
+        # 3 ** addressed distinct antecedents, so more rules than that cannot
+        # be distinct however the cells fall. A problem may admit fewer still,
+        # which only the generator can know; this catches what is impossible in
+        # principle, so a sweep fails when it is configured rather than part
+        # way through running.
+        admissible = 3**self.addressed
+        if self.regions > admissible:
+            raise ValueError(
+                f"regions must not exceed 3 ** addressed, since naming "
+                f"{self.addressed} variables admits at most {admissible} distinct "
+                f"antecedents; got regions={self.regions}."
+            )
         return self
 
     @property
     def cell_id(self) -> str:
         """Return the filesystem-safe, round-trippable identifier of this cell.
 
-        Example: ``n-5_k-3_lam-0.1_epsilon-0.01_quality-1.0_addressed-3_budget-100``.
+        Example:
+        ``n-5_k-3_lam-0.1_epsilon-0.01_quality-1.0_regions-5_addressed-3_budget-100``.
         """
         parts = [f"{name}{_KV_SEP}{getattr(self, name)!s}" for name in _ID_FIELDS]
         return _PAIR_SEP.join(parts)
@@ -112,10 +130,11 @@ class FactorGrid(BaseModel):
     lam: list[float] = Field(alias="lambda")
     epsilon: list[float]
     quality: list[float]
+    regions: list[int]
     addressed: list[int]
     budget: list[int]
 
-    @field_validator("n", "k", "lam", "epsilon", "quality", "addressed", "budget")
+    @field_validator("n", "k", "lam", "epsilon", "quality", "regions", "addressed", "budget")
     @classmethod
     def _non_empty(cls, value: list[Any]) -> list[Any]:
         if not value:
@@ -124,7 +143,7 @@ class FactorGrid(BaseModel):
 
     def cells(self) -> list[FactorCell]:
         """Expand the grid into every factor cell, in a deterministic order."""
-        names = ("n", "k", "lam", "epsilon", "quality", "addressed", "budget")
+        names = ("n", "k", "lam", "epsilon", "quality", "regions", "addressed", "budget")
         return [
             FactorCell(**dict(zip(names, combo, strict=True)))
             for combo in itertools.product(*(getattr(self, name) for name in names))

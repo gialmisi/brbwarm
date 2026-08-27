@@ -24,9 +24,18 @@ import numpy as np
 from brbwarm.prior.rules import Referential, Rule, RuleSet
 from brbwarm.problem.base import ReferentialProblem
 from brbwarm.problem.family import N_OBJECTIVES
+from brbwarm.problem.oracle import Cell
 
 # The experimental arms. ``cold`` supplies no rule set at all.
 ARMS: tuple[str, ...] = ("cold", "warm", "oracle", "wrong", "uninformative")
+
+# How a prior decides which variables each rule names. Shared draws one subset
+# and uses it throughout, modelling an expert who describes every region in the
+# same terms. Per rule draws afresh for each, modelling one who reaches for
+# whatever is salient about the region in front of them.
+SHARED = "shared"
+PER_RULE = "per-rule"
+ADDRESSING: tuple[str, ...] = (SHARED, PER_RULE)
 
 # Arms whose initial population comes from a prior.
 PRIOR_ARMS: tuple[str, ...] = ("warm", "oracle", "wrong", "uninformative")
@@ -164,6 +173,7 @@ def simulated_prior(
     quality: float = 1.0,
     regions: int | None = None,
     voiced: int | None = None,
+    addressing: str = SHARED,
 ) -> RuleSet:
     """Generate a rule set of controlled scope.
 
@@ -177,29 +187,43 @@ def simulated_prior(
         quality: Fraction of the prior's cells that are truly efficient. Left at
             one for every arm but ``wrong``, which fixes it at zero: the expert
             is trusted, so error is a control and not an axis.
-        regions: How many regions the prior describes, from one up to the number
-            of efficient cells. ``None`` describes every one of them, which is
-            what the ``oracle`` arm always does.
+        regions: How many regions the prior describes, from one up to the
+            number of efficient cells. A request for a given number is a
+            guarantee: naming fewer variables projects several cells onto one
+            antecedent, and the generator draws on past those collisions rather
+            than returning short. ``None`` instead describes every efficient
+            cell, accepting whatever collisions follow, which is what the
+            ``oracle`` arm always does.
         voiced: How many objectives each rule's consequent speaks about, from
             one up to the number of objectives. ``None`` speaks about all of
             them, which is what the ``oracle`` arm always does. An objective a
             rule leaves out is given no belief rather than a guess.
+        addressing: `SHARED` to draw one set of variables and name it in every
+            rule, modelling an expert who describes every region in the same
+            terms. `PER_RULE` to draw afresh for each rule, modelling one who
+            reaches for whatever is salient about the region in front of them.
 
     Returns:
         The generated rule set.
 
     Raises:
         ValueError: If *arm* is not an arm that uses a prior, if *quality* is
-            outside ``[0, 1]``, or if *regions* or *voiced* is out of range.
+            outside ``[0, 1]``, if *regions* or *voiced* is out of range, if
+            *addressing* is unknown, or if the requested number of regions
+            cannot be met with the number of variables named.
     """
     if arm not in PRIOR_ARMS:
         raise ValueError(f"Arm {arm!r} does not use a prior; expected one of {PRIOR_ARMS}.")
     if not 0.0 <= quality <= 1.0:
         raise ValueError(f"quality must be in [0, 1], got {quality}.")
+    if addressing not in ADDRESSING:
+        raise ValueError(f"addressing must be one of {ADDRESSING}, got {addressing!r}.")
 
     if arm == "oracle":
         # The ceiling: everything knowable, said in full.
+        # The ceiling: everything knowable, said in full, in one vocabulary.
         quality, addressed, regions, voiced = 1.0, family.k, None, None
+        addressing = SHARED
     elif arm == "wrong":
         quality = 0.0
     elif arm == "warm":
@@ -207,7 +231,6 @@ def simulated_prior(
         quality = 1.0
 
     rng = np.random.default_rng(seed)
-    variables = addressed_variables(family, addressed, rng)
 
     truly_efficient = list(family.efficient_cells())
     all_cells = list(family.all_cells())
@@ -223,9 +246,10 @@ def simulated_prior(
     if not 1 <= n_voiced <= N_OBJECTIVES:
         raise ValueError(f"voiced must be in [1, {N_OBJECTIVES}], got {n_voiced}.")
 
-    n_correct = int(round(quality * n_rules))
-    named = [truly_efficient[i] for i in rng.permutation(len(truly_efficient))[:n_correct]]
-    named += [inefficient[i] for i in rng.permutation(len(inefficient))[: n_rules - n_correct]]
+    # Drawn once and reused when the expert keeps one vocabulary, and freshly
+    # per rule otherwise. Drawing here rather than inside the loop keeps the
+    # two modes drawing from the same generator in the same order.
+    shared = addressed_variables(family, addressed, rng) if addressing == SHARED else None
 
     # A cell the prior gets right is also described correctly. A cell it gets
     # wrong is asserted to map onto one of the attractive tuples instead: a
@@ -233,35 +257,55 @@ def simulated_prior(
     # filtered out by dominance and would score as a good prior, which is the
     # opposite of what a deliberately poor prior is for.
     attractive = [family.cell_to_true_tuple(cell) for cell in truly_efficient]
-    efficient = set(truly_efficient)
-
-    rules = []
     borrowed = 0
-    for cell in named:
-        if cell in efficient:
+
+    def build(cell: Cell, correct: bool) -> Rule:
+        """Return the rule describing *cell*, truthfully or not."""
+        nonlocal borrowed
+        if correct:
             tuple_ = family.cell_to_true_tuple(cell)
         else:
             tuple_ = attractive[borrowed % len(attractive)]
             borrowed += 1
-        consequents = _partial_consequents(tuple_, voiced_objectives(N_OBJECTIVES, n_voiced, rng))
-        rules.append(
-            Rule(
-                antecedent={variable: cell[variable] for variable in variables},
-                consequents=consequents,
-            )
+        variables = shared if shared is not None else addressed_variables(family, addressed, rng)
+        return Rule(
+            antecedent={variable: cell[variable] for variable in variables},
+            consequents=_partial_consequents(
+                tuple_, voiced_objectives(N_OBJECTIVES, n_voiced, rng)
+            ),
         )
 
+    def collect(cells: list[Cell], correct: bool, wanted: int, into: dict) -> None:
+        """Add rules from *cells* until *into* holds *wanted* distinct patterns.
+
+        Dropping a variable can project two cells onto the same pattern, so a
+        cell is only worth as much as the rule it produces is new. Drawing on
+        past the collisions is what makes the requested count a guarantee.
+        """
+        for index in rng.permutation(len(cells)):
+            if len(into) >= wanted:
+                return
+            rule = build(cells[int(index)], correct)
+            into.setdefault(rule.cell, rule)
+
+    n_correct = int(round(quality * n_rules))
     unique: dict[tuple, Rule] = {}
-    for rule in rules:
-        # Dropping a slaved variable can collapse two cells onto one pattern.
-        unique.setdefault(rule.cell, rule)
+    collect(truly_efficient, True, n_correct, unique)
+    collect(inefficient, False, n_rules, unique)
+
+    if regions is not None and len(unique) < n_rules:
+        raise ValueError(
+            f"Asked for {n_rules} rules, but naming {addressed} of {family.k} variables "
+            f"admits only {len(unique)} distinct antecedents on this problem. "
+            "Ask for fewer rules, or name more variables."
+        )
 
     return RuleSet(
         n_variables=family.n,
         n_objectives=N_OBJECTIVES,
         rules=list(unique.values()),
         provenance=(
-            f"simulated:{arm}:regions={len(unique)}:addressed={len(variables)}"
-            f":voiced={n_voiced}:quality={quality:g}"
+            f"simulated:{arm}:regions={len(unique)}:addressed={addressed}"
+            f":addressing={addressing}:voiced={n_voiced}:quality={quality:g}"
         ),
     )

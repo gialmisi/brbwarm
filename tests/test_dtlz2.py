@@ -181,7 +181,7 @@ def test_the_weights_a_cell_carries_for_another_problem_are_read_past():
     from brbwarm.config import FactorCell
 
     cell = FactorCell(
-        n=8, k=5, **{"lambda": 99.0}, epsilon=99.0, quality=1.0, addressed=3, budget=10
+        n=8, k=5, **{"lambda": 99.0}, epsilon=99.0, quality=1.0, regions=1, addressed=3, budget=10
     )
     family = DTLZ2Family.from_cell(cell)
     assert (family.n, family.k) == (8, 5)

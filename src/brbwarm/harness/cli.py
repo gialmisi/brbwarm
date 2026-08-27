@@ -156,6 +156,7 @@ def initial_population(args: argparse.Namespace) -> int:
             addressed=cell.addressed,
             seed=int(generator.integers(2**32)),
             quality=cell.quality,
+            regions=cell.regions,
         )
         prior = BRBPrior.construct_from_rules(rule_set)
         population = prior.sample(size, seed=int(generator.integers(2**32)))

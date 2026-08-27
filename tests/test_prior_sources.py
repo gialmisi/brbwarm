@@ -5,7 +5,14 @@ import pytest
 
 from brbwarm.metrics import igd_at, score_prior
 from brbwarm.prior.brb import BRBPrior
-from brbwarm.prior.sources import ARMS, PRIOR_ARMS, addressed_variables, simulated_prior
+from brbwarm.prior.sources import (
+    ARMS,
+    PER_RULE,
+    PRIOR_ARMS,
+    SHARED,
+    addressed_variables,
+    simulated_prior,
+)
 from brbwarm.problem import ProblemFamily
 from brbwarm.problem.base import ReferentialProblem
 
@@ -251,3 +258,87 @@ def test_scoring_uses_what_the_prior_says_not_what_its_rule_base_holds():
     assert prior.models[0].rule_base.n_attributes == FAMILY.n
     assert scores["addressed_variables"] == 2
     assert scores["precision"] == 1.0
+
+
+# How many variables each rule names, and how many rules there are
+
+
+@pytest.mark.parametrize("addressing", [SHARED, PER_RULE])
+def test_the_requested_number_of_rules_is_a_guarantee(addressing):
+    """Naming fewer variables must not quietly return fewer rules.
+
+    Dropping a variable projects several cells onto one antecedent. Returning
+    short would confound the two axes: a sweep varying how many variables are
+    named would also be varying how many regions were described.
+    """
+    for wanted in (1, 2, 3):
+        for seed in range(6):
+            rule_set = simulated_prior(
+                FAMILY, "warm", addressed=2, seed=seed, regions=wanted, addressing=addressing
+            )
+            assert len(rule_set.rules) == wanted
+
+
+def test_shared_addressing_names_the_same_variables_throughout():
+    """One expert, one vocabulary: every rule names the same variables."""
+    rule_set = simulated_prior(FAMILY, "warm", addressed=2, seed=1, regions=3, addressing=SHARED)
+    named = {tuple(sorted(rule.antecedent)) for rule in rule_set.rules}
+
+    assert len(named) == 1
+
+
+def test_per_rule_addressing_varies_between_rules():
+    """An expert reaching for whatever is salient about each region."""
+    rule_set = simulated_prior(FAMILY, "warm", addressed=2, seed=1, regions=3, addressing=PER_RULE)
+    named = {tuple(sorted(rule.antecedent)) for rule in rule_set.rules}
+
+    assert len(named) > 1
+
+
+@pytest.mark.parametrize("addressing", [SHARED, PER_RULE])
+def test_every_rule_names_the_requested_number_of_variables(addressing):
+    for rule in simulated_prior(
+        FAMILY, "warm", addressed=3, seed=2, regions=3, addressing=addressing
+    ).rules:
+        assert len(rule.antecedent) == 3
+
+
+def test_an_impossible_request_says_why():
+    """Some counts cannot be met however many cells are drawn.
+
+    Naming one variable admits at most three antecedents, and the efficient
+    cells need not project onto three distinct ones. Asking for more rules than
+    the vocabulary can express is a configuration mistake, and returning fewer
+    would hide it.
+    """
+    wanted = len(FAMILY.efficient_cells())
+    achievable = len(simulated_prior(FAMILY, "warm", addressed=1, seed=1, regions=None).rules)
+    if achievable >= wanted:
+        pytest.skip("naming one variable happens to suffice on this instance")
+
+    with pytest.raises(ValueError, match="distinct antecedents"):
+        simulated_prior(FAMILY, "warm", addressed=1, seed=1, regions=wanted)
+
+
+def test_an_unknown_addressing_is_refused():
+    with pytest.raises(ValueError, match="addressing must be one of"):
+        simulated_prior(FAMILY, "warm", addressed=2, seed=1, addressing="whatever")
+
+
+def test_describing_every_region_accepts_collisions():
+    """Without a requested count there is nothing to guarantee.
+
+    ``regions=None`` means describing every efficient cell, so cells that
+    collapse onto one antecedent simply produce one rule.
+    """
+    rule_set = simulated_prior(FAMILY, "warm", addressed=1, seed=1, regions=None)
+
+    assert 1 <= len(rule_set.rules) <= 3
+
+
+def test_the_provenance_records_both_axes_and_the_mode():
+    rule_set = simulated_prior(FAMILY, "warm", addressed=2, seed=1, regions=3, addressing=PER_RULE)
+
+    assert "regions=3" in rule_set.provenance
+    assert "addressed=2" in rule_set.provenance
+    assert f"addressing={PER_RULE}" in rule_set.provenance

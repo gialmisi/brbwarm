@@ -27,7 +27,8 @@ factors:
   lambda: [0.1]     # weight of the coupling term
   epsilon: [0.01]   # weight of the filler term
   quality: [1.0]    # intended overlap of the prior with the efficient region
-  addressed: [3]    # key variables the prior comments on
+  regions: [3]      # regions the prior describes, i.e. how many rules
+  addressed: [3]    # key variables each rule comments on
   budget: [10]      # budget horizon, in generations
 
 emo:

@@ -32,10 +32,23 @@ def _crashworthiness() -> "Problem":  # noqa: F821
     return vehicle_crashworthiness()
 
 
+# Name of DESDEO's rocket injector design problem, read referentially. Four
+# design parameters against three maximum temperatures.
+ROCKET = "rocket"
+
+
+def _rocket() -> "Problem":  # noqa: F821
+    """Return DESDEO's rocket injector design problem, imported on demand."""
+    from desdeo.problem.testproblems import rocket_injector_design
+
+    return rocket_injector_design()
+
+
 PROBLEMS: dict[str, Callable[[Difficulty], ReferentialProblem]] = {
     NEEDLE: ProblemFamily.from_cell,
     DTLZ2: DTLZ2Family.from_cell,
     CRASHWORTHINESS: partial(BoxedProblem.from_cell, CRASHWORTHINESS, _crashworthiness),
+    ROCKET: partial(BoxedProblem.from_cell, ROCKET, _rocket),
 }
 
 
