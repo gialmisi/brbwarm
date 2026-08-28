@@ -13,6 +13,7 @@ GRID = {
     "epsilon": [0.01],
     "quality": [1.0],
     "regions": [1],
+    "population": [21],
     "addressed": [1, 2],
     "budget": [50],
 }
@@ -20,14 +21,30 @@ GRID = {
 
 def test_cell_id_round_trips():
     cell = FactorCell(
-        n=5, k=3, **{"lambda": 0.25}, epsilon=0.01, quality=1.0, regions=1, addressed=2, budget=50
+        n=5,
+        k=3,
+        **{"lambda": 0.25},
+        epsilon=0.01,
+        quality=1.0,
+        regions=1,
+        population=21,
+        addressed=2,
+        budget=50,
     )
     assert FactorCell.from_cell_id(cell.cell_id) == cell
 
 
 def test_cell_id_is_a_safe_path_component():
     cell = FactorCell(
-        n=5, k=3, **{"lambda": 0.25}, epsilon=0.01, quality=1.0, regions=1, addressed=2, budget=50
+        n=5,
+        k=3,
+        **{"lambda": 0.25},
+        epsilon=0.01,
+        quality=1.0,
+        regions=1,
+        population=21,
+        addressed=2,
+        budget=50,
     )
     assert "/" not in cell.cell_id
     assert " " not in cell.cell_id
@@ -87,6 +104,7 @@ def test_more_regions_than_antecedents_is_refused():
             quality=1.0,
             regions=10,
             addressed=2,
+            population=21,
             budget=10,
         )
 
@@ -106,6 +124,7 @@ def test_the_bound_is_the_combinatorial_one_and_no_tighter():
         quality=1.0,
         regions=9,
         addressed=2,
+        population=21,
         budget=10,
     )
 
@@ -119,6 +138,7 @@ def test_the_cell_id_carries_both_axes():
         quality=1.0,
         regions=4,
         addressed=2,
+        population=21,
         budget=10,
     )
 

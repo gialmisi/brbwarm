@@ -10,5 +10,6 @@ lambda: [0.0, 2.0]   # 0 leaves the coupling inert, exercising the degenerate ca
 epsilon: [0.0, 0.05]
 quality: [1.0]
 regions: [1]
+population: [21]
 addressed: [2]
 budget: [1]

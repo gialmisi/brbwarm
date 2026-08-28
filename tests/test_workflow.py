@@ -12,6 +12,7 @@ from brbwarm.config import ExperimentConfig, FactorCell
 
 REPO = Path(__file__).resolve().parent.parent
 CONFIG = REPO / "config" / "config.yaml"
+DATA = Path(__file__).resolve().parent / "data"
 SNAKEFILE = REPO / "workflow" / "Snakefile"
 ENV = REPO / "workflow" / "envs" / "brbwarm.yaml"
 
@@ -166,12 +167,18 @@ def test_the_problem_and_optimizer_are_part_of_the_artifact_path(tmp_path):
     assert counts["initial_population"] == 2 * expected
 
 
-def test_a_target_size_is_resolved_to_the_lattice_even_without_one(tmp_path):
+def test_a_size_off_the_lattice_is_refused(tmp_path):
     """The size follows from the study, not from which optimizers are present.
 
     NSGA-II would accept 100, but a sweep of it alone must still land where a
     sweep of NSGA-III alone lands, or the two could never be compared.
+
+    Population is a factor now, so it names the artifact path. Silently running
+    105 for a cell whose path says 100 would make the path lie about what was
+    run, so a size off the lattice is refused rather than resolved.
     """
+    grid = yaml.safe_load((DATA / "problem_grid.yaml").read_text())
+    grid["population"] = [100]
     override = tmp_path / "override.yaml"
     override.write_text(
         yaml.safe_dump(
@@ -180,7 +187,8 @@ def test_a_target_size_is_resolved_to_the_lattice_even_without_one(tmp_path):
                 # nsga2 takes the size as given; the reference-vector methods
                 # realise only certain counts.
                 "algorithms": ["nsga2"],
-                "emo": {"engine": "desdeo", "population_size": 100},
+                "factors": grid,
+                "emo": {"engine": "desdeo"},
             }
         ),
         encoding="utf-8",
@@ -205,6 +213,6 @@ def test_a_target_size_is_resolved_to_the_lattice_even_without_one(tmp_path):
         check=False,
         cwd=REPO,
     )
-    assert completed.returncode == 0, completed.stderr
+    assert completed.returncode != 0
     # 105 is nearer to 100 than 91 is, and every algorithm realises it exactly.
-    assert "using 105" in completed.stdout + completed.stderr
+    assert "the nearest that is, is 105" in completed.stdout + completed.stderr

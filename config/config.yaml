@@ -28,6 +28,7 @@ factors:
   epsilon: [0.01]   # weight of the filler term
   quality: [1.0]    # intended overlap of the prior with the efficient region
   regions: [3]      # regions the prior describes, i.e. how many rules
+  population: [21]  # population the optimizer runs at, a simplex lattice size
   addressed: [3]    # key variables each rule comments on
   budget: [10]      # budget horizon, in generations
 

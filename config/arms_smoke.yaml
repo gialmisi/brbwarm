@@ -26,6 +26,7 @@ factors:
   epsilon: [0.01]
   quality: [1.0]              # the expert is trusted; only `wrong` departs from this
   regions: [3]                # regions described, i.e. how many rules
+  population: [105]           # population the optimizer runs at
   addressed: [1, 2, 3, 5, 8]  # key variables each rule comments on
   budget: [200]
 

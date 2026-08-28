@@ -21,7 +21,7 @@ import yaml
 
 from snakemake.exceptions import WorkflowError
 
-from brbwarm.config import ExperimentConfig
+from brbwarm.config import ExperimentConfig, FactorCell
 from brbwarm.glue.emo import effective_population_size, nearest_lattice_size
 from brbwarm.problem.family import N_OBJECTIVES
 
@@ -44,35 +44,35 @@ RESOLVED_CONFIG.parent.mkdir(parents=True, exist_ok=True)
 RESOLVED_CONFIG.write_text(yaml.safe_dump(dict(config), sort_keys=True), encoding="utf-8")
 CONFIG_PATH = RESOLVED_CONFIG
 
-# The size the algorithm settles on, which is not always the size requested.
-# Derived once here rather than in every job: it is the same for every cell,
-# and deriving it costs a DESDEO import of nearly three seconds.
-if EXPERIMENT.emo.engine == "placeholder":
-    POPULATION_SIZE = EXPERIMENT.emo.population_size
-else:
-    # The size every optimizer runs at, whichever are swept here. Held to the
-    # lattice even for methods that would accept any size, so that two runs are
-    # always on the same evaluation budget; including runs made separately,
-    # which a size chosen from the algorithms present would not guarantee.
-    POPULATION_SIZE = nearest_lattice_size(EXPERIMENT.emo.population_size, N_OBJECTIVES)
-    if POPULATION_SIZE != EXPERIMENT.emo.population_size:
-        logger.info(
-            f"Population size {EXPERIMENT.emo.population_size} is not one a simplex lattice "
-            f"over {N_OBJECTIVES} objectives realises; using {POPULATION_SIZE}, the nearest "
-            f"that is. Every optimizer runs at that size, so equal generations remain equal "
-            f"evaluations."
-        )
-
-    realised = {
-        name: effective_population_size(name, POPULATION_SIZE)
-        for name in EXPERIMENT.algorithms
-    }
-    if set(realised.values()) != {POPULATION_SIZE}:
-        detail = ", ".join(f"{name}={size}" for name, size in sorted(realised.items()))
-        raise WorkflowError(
-            f"No single population size suits every algorithm swept here ({detail}). "
-            f"Sweep them in separate runs."
-        )
+# Population is a factor, so a sweep may hold several. Each is checked here
+# rather than in every job: deriving what an algorithm settles on costs a DESDEO
+# import of nearly three seconds, and a size no optimizer realises should stop
+# the sweep before it starts rather than part way through.
+POPULATIONS = sorted(
+    {cell.population for problem in EXPERIMENT.problems for cell in EXPERIMENT.cells(problem)}
+)
+if EXPERIMENT.emo.engine != "placeholder":
+    for wanted in POPULATIONS:
+        # Held to the lattice even for methods that would accept any size, so
+        # that two runs are always on the same evaluation budget; including runs
+        # made separately, which a size chosen from the algorithms present would
+        # not guarantee.
+        settled = nearest_lattice_size(wanted, N_OBJECTIVES)
+        if settled != wanted:
+            raise WorkflowError(
+                f"Population {wanted} is not one a simplex lattice over {N_OBJECTIVES} "
+                f"objectives realises; the nearest that is, is {settled}. Ask for that "
+                f"instead, so that equal generations remain equal evaluations."
+            )
+        realised = {
+            name: effective_population_size(name, settled) for name in EXPERIMENT.algorithms
+        }
+        if set(realised.values()) != {settled}:
+            detail = ", ".join(f"{name}={size}" for name, size in sorted(realised.items()))
+            raise WorkflowError(
+                f"No single population size suits every algorithm swept here at {settled} "
+                f"({detail}). Sweep them in separate runs."
+            )
 
 
 # The problem and the optimizer are part of the path, not merely of the
@@ -132,7 +132,7 @@ rule initial_population:
         config=CONFIG_PATH,
         # Named so a change to any of them re-runs this stage and nothing else.
         engine=EXPERIMENT.emo.engine,
-        population_size=POPULATION_SIZE,
+        population_size=lambda wildcards: FactorCell.from_cell_id(wildcards.cell).population,
         base_seed=EXPERIMENT.base_seed,
     log:
         CELL_DIR + "/initial_population.log",

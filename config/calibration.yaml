@@ -29,6 +29,7 @@ factors:
   epsilon: [0.01]
   quality: [1.0]     # inert for the cold arm
   regions: [1]       # inert for the cold arm
+  population: [105]  # population the optimizer runs at
   addressed: [1]     # inert for the cold arm, and valid at every k swept above
   budget: [50, 200]
 

@@ -21,6 +21,7 @@ CONFIG = {
         "epsilon": [0.01],
         "quality": [1.0],
         "regions": [1],
+        "population": [21],
         "addressed": [2],
         "budget": [3],
     },
@@ -28,7 +29,7 @@ CONFIG = {
     "algorithms": ["nsga3"],
     "emo": {"engine": "placeholder", "population_size": 6},
 }
-CELL = "n-4_k-2_lam-0.1_epsilon-0.01_quality-1.0_regions-1_addressed-2_budget-3"
+CELL = "n-4_k-2_lam-0.1_epsilon-0.01_quality-1.0_regions-1_addressed-2_population-21_budget-3"
 
 
 @pytest.fixture
