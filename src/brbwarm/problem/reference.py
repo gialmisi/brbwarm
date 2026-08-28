@@ -48,11 +48,17 @@ class ReferenceFront:
 
     Attributes:
         objectives: Non-dominated objective vectors, shape ``(n_points, 3)``.
+        variables: The decision vectors that produced them, shape
+            ``(n_points, n)``, or ``None`` for a front stored before these were
+            kept. A front is the only record of what a good design looks like
+            for a problem with no analytic Pareto set, so discarding them would
+            leave nothing to point a prior at.
         provenance: What was run to find them.
     """
 
     objectives: np.ndarray
     provenance: dict[str, object]
+    variables: np.ndarray | None = None
 
     def __len__(self) -> int:
         """Return how many points the front holds."""
@@ -91,9 +97,13 @@ def save_reference_front(path: str | Path, front: ReferenceFront) -> Path:
     """
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    pl.DataFrame(front.objectives, schema=["f_1", "f_2", "f_3"], orient="row").write_parquet(
-        destination
-    )
+    frame = pl.DataFrame(front.objectives, schema=["f_1", "f_2", "f_3"], orient="row")
+    if front.variables is not None:
+        schema = [f"x_{index + 1}" for index in range(front.variables.shape[1])]
+        frame = pl.concat(
+            [frame, pl.DataFrame(front.variables, schema=schema, orient="row")], how="horizontal"
+        )
+    frame.write_parquet(destination)
     _provenance_path(destination).write_text(
         json.dumps(front.provenance, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
@@ -121,10 +131,17 @@ def load_reference_front(path: str | Path) -> ReferenceFront:
             f"`brbwarm reference-front`, then keep it: IGD values are only "
             f"comparable against the same front."
         )
-    objectives = pl.read_parquet(source).select("f_1", "f_2", "f_3").to_numpy()
+    frame = pl.read_parquet(source)
+    objectives = frame.select("f_1", "f_2", "f_3").to_numpy()
+    columns = [name for name in frame.columns if name.startswith("x_")]
+    variables = np.asarray(frame.select(columns).to_numpy(), dtype=float) if columns else None
     record = _provenance_path(source)
     provenance = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else {}
-    return ReferenceFront(objectives=np.asarray(objectives, dtype=float), provenance=provenance)
+    return ReferenceFront(
+        objectives=np.asarray(objectives, dtype=float),
+        variables=variables,
+        provenance=provenance,
+    )
 
 
 def non_dominated_of(objectives: np.ndarray) -> np.ndarray:
@@ -146,6 +163,32 @@ def non_dominated_of(objectives: np.ndarray) -> np.ndarray:
         raise ValueError("No objectives to filter.")
     unique = np.unique(array, axis=0)
     return unique[non_dominated(unique)]
+
+
+def non_dominated_indices(objectives: np.ndarray) -> np.ndarray:
+    """Return the indices of the non-dominated rows, duplicates removed.
+
+    The paired form of :func:`non_dominated_of`, for when the decision vectors
+    that produced the objectives have to survive the filter alongside them.
+
+    Args:
+        objectives: Objective vectors of shape ``(n_points, 3)``.
+
+    Returns:
+        Indices into *objectives*, in ascending order.
+
+    Raises:
+        ValueError: If *objectives* is empty.
+    """
+    from desdeo.tools.non_dominated_sorting import non_dominated
+
+    array = np.asarray(objectives, dtype=float)
+    if array.size == 0:
+        raise ValueError("No objectives to filter.")
+    _, first = np.unique(array, axis=0, return_index=True)
+    first = np.sort(first)
+    keep = non_dominated(array[first])
+    return first[keep]
 
 
 def generate_reference_front(
@@ -188,7 +231,12 @@ def generate_reference_front(
     desdeo_problem = as_desdeo_problem(family)
     config = EMOConfig(engine="desdeo", population_size=realised)
 
-    pooled = []
+    # Read the variable symbols off the problem: a real one names them after
+    # what they are, not x_1..x_n. Objectives are already canonical by the time
+    # a run record is built.
+    symbols = [variable.symbol for variable in desdeo_problem.variables]
+
+    pooled_objectives, pooled_variables = [], []
     for algorithm in algorithms:
         for seed in seeds:
             population = cold_latin_hypercube(realised, family.n, seed=seed)
@@ -196,11 +244,17 @@ def generate_reference_front(
                 desdeo_problem, population, config, generations, seed, algorithm=algorithm
             )
             final = record.filter(pl.col("generation") == record["generation"].max())
-            pooled.append(final.select("f_1", "f_2", "f_3").to_numpy())
+            pooled_objectives.append(final.select("f_1", "f_2", "f_3").to_numpy())
+            pooled_variables.append(final.select(symbols).to_numpy())
 
-    objectives = non_dominated_of(np.vstack(pooled))
+    all_objectives = np.vstack(pooled_objectives)
+    all_variables = np.vstack(pooled_variables)
+    keep = non_dominated_indices(all_objectives)
+    objectives = all_objectives[keep]
+    variables = all_variables[keep]
     return ReferenceFront(
         objectives=objectives,
+        variables=variables,
         provenance={
             "problem": problem,
             "instance": family.instance_key,
@@ -209,7 +263,7 @@ def generate_reference_front(
             "population_size": realised,
             "population_size_requested": population_size,
             "generations": generations,
-            "pooled_solutions": int(sum(len(block) for block in pooled)),
+            "pooled_solutions": int(len(all_objectives)),
             "front_points": int(len(objectives)),
         },
     )

@@ -220,6 +220,7 @@ def run_emo(
     record = pl.concat([initial, selections.select(initial.columns)], how="vertical").with_columns(
         pl.col("generation").cast(pl.Int64)
     )
+    record = _canonical_objectives(problem, record)
 
     provenance = {
         "algorithm": algorithm,
@@ -233,6 +234,34 @@ def run_emo(
         "seed": seed,
     }
     return record, provenance
+
+
+def _canonical_objectives(problem: "Problem", record: pl.DataFrame) -> pl.DataFrame:
+    """Rename a problem's objective columns to ``f_1 .. f_n``.
+
+    A run record is this study's artifact, not DESDEO's, and everything that
+    reads one afterwards, the metrics, the stored fronts, the dashboard, refers
+    to objectives by position.
+
+    Args:
+        problem: The problem the record came from.
+        record: The run record, carrying that problem's objective columns.
+
+    Returns:
+        The record with objectives renamed by position. Columns that already
+        carry the canonical name are left alone.
+    """
+    renames = {}
+    for index, objective in enumerate(problem.objectives):
+        canonical = f"f_{index + 1}"
+        if objective.symbol != canonical and objective.symbol in record.columns:
+            renames[objective.symbol] = canonical
+    if not renames:
+        return record
+    # A problem could name one objective f_2 and another something else, so
+    # drop any canonical column not claimed by the objective it names.
+    clashing = [name for name in renames.values() if name in record.columns]
+    return record.drop(clashing).rename(renames)
 
 
 def _evaluate_initial(

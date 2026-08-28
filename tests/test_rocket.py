@@ -152,3 +152,37 @@ def test_an_emo_run_accepts_this_problem():
     )
 
     assert len(record) > 0
+
+
+def test_the_run_record_names_objectives_by_position():
+    """A record must not carry a problem's own objective names.
+
+    This problem calls its objectives TF_max, TT_max and Xcc_max. Everything
+    downstream, the metrics, the stored fronts, the dashboard, refers to them
+    by position, so a record carrying the problem's own names fails far from
+    where the naming was decided. It cost a reference front to learn that.
+    """
+    from brbwarm.config import EMOConfig
+    from brbwarm.glue.emo import nearest_lattice_size, run_emo
+    from brbwarm.glue.problem_adapter import as_desdeo_problem
+    from brbwarm.prior.initialization import cold_latin_hypercube
+
+    original = rocket_injector_design()
+    own_names = [objective.symbol for objective in original.objectives]
+    assert own_names == ["TF_max", "TT_max", "Xcc_max"]
+
+    family = _family()
+    size = nearest_lattice_size(20)
+    record, _ = run_emo(
+        as_desdeo_problem(family),
+        cold_latin_hypercube(size, family.n, seed=1),
+        EMOConfig(engine="desdeo", population_size=size),
+        2,
+        1,
+        algorithm="nsga3",
+    )
+
+    for index in range(3):
+        assert f"f_{index + 1}" in record.columns
+    for name in own_names:
+        assert name not in record.columns

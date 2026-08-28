@@ -82,15 +82,27 @@ CELL_DIR = str(RESULTS / "{problem}" / "{algorithm}" / "{arm}" / "{cell}" / "see
 
 
 def cell_targets(filename):
-    """Expand *filename* across every point of the grid."""
-    return expand(
-        str(RESULTS / "{problem}" / "{algorithm}" / "{arm}" / "{cell}" / "seed-{seed}" / filename),
-        problem=EXPERIMENT.problems,
-        algorithm=EXPERIMENT.algorithms,
-        arm=EXPERIMENT.arms,
-        cell=EXPERIMENT.cell_ids(),
-        seed=EXPERIMENT.seeds,
-    )
+    """Expand *filename* across every point of the grid, problem by problem.
+
+    Not one product over every problem and every cell: a problem may replace
+    part of the grid, since a real one fixes its own dimension where the needle
+    treats it as a difficulty knob. Expanding per problem is what lets the
+    shared factors stay shared while `n` and `k` differ.
+    """
+    targets = []
+    for problem in EXPERIMENT.problems:
+        targets += expand(
+            str(
+                RESULTS / "{problem}" / "{algorithm}" / "{arm}" / "{cell}" / "seed-{seed}"
+                / filename
+            ),
+            problem=problem,
+            algorithm=EXPERIMENT.algorithms,
+            arm=EXPERIMENT.arms,
+            cell=EXPERIMENT.cell_ids(problem),
+            seed=EXPERIMENT.seeds,
+        )
+    return targets
 
 
 shell.prefix(
@@ -103,7 +115,7 @@ wildcard_constraints:
     problem="|".join(EXPERIMENT.problems),
     algorithm="|".join(EXPERIMENT.algorithms),
     arm="|".join(EXPERIMENT.arms),
-    cell="|".join(EXPERIMENT.cell_ids()),
+    cell="|".join(EXPERIMENT.all_cell_ids()),
     seed=r"\d+",
 
 

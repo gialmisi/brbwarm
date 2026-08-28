@@ -182,6 +182,18 @@ class ExperimentConfig(BaseModel):
     two algorithms over one grid are two sets of results, not one."""
 
     factors: FactorGrid
+    """The grid every problem shares, unless it says otherwise below."""
+
+    problem_factors: dict[str, dict[str, list[Any]]] = Field(default_factory=dict)
+    """Factors a named problem replaces in the shared grid.
+
+    A real problem fixes its own dimension, so ``n`` cannot be a difficulty knob
+    for it the way it is for the needle, and ``k`` is bounded by it. Only the
+    factors a problem names are replaced; the rest of the grid, which is where
+    the arms, the budget and the axes of partiality live, stays shared so that
+    results remain comparable across problems.
+    """
+
     emo: EMOConfig = Field(default_factory=EMOConfig)
     reference_front_points: int = Field(default=500, gt=0)
     """How many points to place along the analytic front when using it as the
@@ -192,6 +204,20 @@ class ExperimentConfig(BaseModel):
 
     base_seed: int = 0
     """Root of the seed derivation tree; see :func:`brbwarm.harness.seeds.derive_seed`."""
+
+    @model_validator(mode="after")
+    def _known_problems_only(self) -> Self:
+        unknown = set(self.problem_factors) - set(self.problems)
+        if unknown:
+            raise ValueError(
+                f"problem_factors names {sorted(unknown)}, which are not being run. "
+                f"Problems swept here: {sorted(self.problems)}."
+            )
+        # Applying each override now turns a bad grid into an error at load
+        # rather than part way through a sweep.
+        for problem in self.problems:
+            self.grid_for(problem)
+        return self
 
     @field_validator("arms", "seeds", "problems", "algorithms")
     @classmethod
@@ -213,10 +239,56 @@ class ExperimentConfig(BaseModel):
         with Path(path).open(encoding="utf-8") as handle:
             return cls.model_validate(yaml.safe_load(handle))
 
-    def cells(self) -> list[FactorCell]:
-        """Return every factor cell of the grid."""
-        return self.factors.cells()
+    def grid_for(self, problem: str | None = None) -> FactorGrid:
+        """Return the grid a problem is swept over.
 
-    def cell_ids(self) -> list[str]:
-        """Return the identifier of every factor cell of the grid."""
-        return [cell.cell_id for cell in self.cells()]
+        Args:
+            problem: The problem's registered name, or ``None`` for the shared
+                grid as written.
+
+        Returns:
+            The shared grid with that problem's overrides applied.
+        """
+        overrides = self.problem_factors.get(problem or "", {})
+        if not overrides:
+            return self.factors
+        return FactorGrid.model_validate({**self.factors.model_dump(by_alias=True), **overrides})
+
+    def cells(self, problem: str | None = None) -> list[FactorCell]:
+        """Return every factor cell a problem is swept over.
+
+        Args:
+            problem: The problem's registered name, or ``None`` for the shared
+                grid as written.
+
+        Returns:
+            The cells, in grid order.
+        """
+        return self.grid_for(problem).cells()
+
+    def cell_ids(self, problem: str | None = None) -> list[str]:
+        """Return the identifier of every factor cell a problem is swept over.
+
+        Args:
+            problem: The problem's registered name, or ``None`` for the shared
+                grid as written.
+
+        Returns:
+            The identifiers, in grid order.
+        """
+        return [cell.cell_id for cell in self.cells(problem)]
+
+    def all_cell_ids(self) -> list[str]:
+        """Return every identifier any problem is swept over, deduplicated.
+
+        Used where the workflow needs one pattern covering the whole run, such
+        as the wildcard constraint on the cell component of a path.
+
+        Returns:
+            The identifiers, in first-seen order.
+        """
+        seen: dict[str, None] = {}
+        for problem in self.problems:
+            for cell_id in self.cell_ids(problem):
+                seen.setdefault(cell_id, None)
+        return list(seen)
