@@ -39,6 +39,19 @@ TOTAL_IGNORANCE = 1.0 - 1e-9
 UNIFORM = "uniform"
 PEAKED = "peaked"
 
+# Which cells a draw comes from, and in what proportion.
+#
+# `DOMINANT` keeps only the cells the rule base believes efficient, in
+# proportion to their rule weights: the prior second-guesses what it was told,
+# and a rule describing a region another rule beats contributes nothing.
+#
+# `EVERY` uses every cell a rule names, in equal share. It suits a prior whose
+# rules already describe designs known to be good, where a second filter over
+# the coarse referential vocabulary can only discard regions it cannot tell
+# apart rather than regions that are actually worse.
+DOMINANT = "dominant"
+EVERY = "every"
+
 
 def _latin_hypercube(count: int, dimensions: int, generator: np.random.Generator) -> np.ndarray:
     """Return a stratified sample over the unit cube.
@@ -253,7 +266,13 @@ class BRBPrior:
                 return True
         return False
 
-    def sample(self, count: int, seed: int, within_cell: str = UNIFORM) -> np.ndarray:
+    def sample(
+        self,
+        count: int,
+        seed: int,
+        within_cell: str = UNIFORM,
+        cells: str = DOMINANT,
+    ) -> np.ndarray:
         """Draw decision vectors from the believed-efficient region.
 
         Addressed variables are drawn inside the referential bands of a cell
@@ -270,32 +289,51 @@ class BRBPrior:
             seed: Seed for the sampler.
             within_cell: `UNIFORM` to spread evenly inside a band, or
                 `PEAKED` to concentrate on the referential point.
+            cells: `DOMINANT` to draw only from the cells the rule base believes
+                efficient, weighted by rule weight, or `EVERY` to draw from
+                every cell a rule names, in equal share.
 
         Returns:
             Array of shape ``(count, n_variables)`` with entries in ``[0, 1]``.
 
         Raises:
-            ValueError: If *count* is not positive or *within_cell* is unknown.
+            ValueError: If *count* is not positive, or *within_cell* or *cells*
+                is unknown.
         """
         if count <= 0:
             raise ValueError(f"count must be positive, got {count}.")
         if within_cell not in (UNIFORM, PEAKED):
             raise ValueError(f"within_cell must be {UNIFORM!r} or {PEAKED!r}, got {within_cell!r}.")
+        if cells not in (DOMINANT, EVERY):
+            raise ValueError(f"cells must be {DOMINANT!r} or {EVERY!r}, got {cells!r}.")
 
         generator = np.random.default_rng(seed)
         population = _latin_hypercube(count, self.n_variables, generator)
 
-        efficient = self.believed_efficient_cells()
-        if not efficient:
-            return population
+        if cells == EVERY:
+            drawn_from = self.cells()
+            if not drawn_from:
+                return population
+            # Equal share rather than a weighted draw: with every rule kept,
+            # splitting the population evenly is what makes the count of rules
+            # mean what it says, five rules being five fifths of the draw.
+            chosen = np.concatenate(
+                [
+                    np.full(len(part), index)
+                    for index, part in enumerate(np.array_split(np.arange(count), len(drawn_from)))
+                ]
+            )
+        else:
+            drawn_from = self.believed_efficient_cells()
+            if not drawn_from:
+                return population
+            named = self.cells()
+            weights = np.array(
+                [self.rule_set.normalised_weights()[named.index(cell)] for cell in drawn_from]
+            )
+            chosen = generator.choice(len(drawn_from), size=count, p=weights / weights.sum())
 
-        cells = self.cells()
-        weights = np.array(
-            [self.rule_set.normalised_weights()[cells.index(cell)] for cell in efficient]
-        )
-        chosen = generator.choice(len(efficient), size=count, p=weights / weights.sum())
-
-        for index, cell in enumerate(efficient):
+        for index, cell in enumerate(drawn_from):
             rows = np.flatnonzero(chosen == index)
             if rows.size == 0:
                 continue

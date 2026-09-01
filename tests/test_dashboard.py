@@ -58,7 +58,7 @@ def _write_run(
 
 @pytest.fixture
 def results(tmp_path):
-    for arm in ("cold", "warm"):
+    for arm in ("cold", "informed"):
         for seed in (1, 2):
             _write_run(tmp_path, arm, seed)
     return tmp_path
@@ -69,7 +69,7 @@ def test_discovery_reads_the_problem_and_optimizer_from_the_path(results):
     assert len(runs) == 4
     assert {run.problem for run in runs} == {"needle"}
     assert {run.algorithm for run in runs} == {"nsga3"}
-    assert {run.arm for run in runs} == {"cold", "warm"}
+    assert {run.arm for run in runs} == {"cold", "informed"}
 
 
 def test_discovery_of_a_missing_tree_is_empty(tmp_path):
@@ -85,9 +85,9 @@ def test_directories_that_are_not_ours_are_skipped(results):
 
 def test_a_partial_tree_still_loads(results):
     """A cell whose record is still missing is reported, not raised on."""
-    directory = results / "needle" / "nsga3" / "oracle" / CELL / "seed-1"
+    directory = results / "needle" / "nsga3" / "clueless" / CELL / "seed-1"
     directory.mkdir(parents=True)
-    (directory / "metrics.json").write_text(json.dumps({"arm": "oracle"}), encoding="utf-8")
+    (directory / "metrics.json").write_text(json.dumps({"arm": "clueless"}), encoding="utf-8")
 
     runs = discover_runs(results)
     assert len(runs) == 5
@@ -113,7 +113,7 @@ def test_a_second_optimizer_becomes_a_field_that_varies(results):
 def test_runs_differing_only_by_seed_share_a_condition(results):
     runs = discover_runs(results)
     grouped = group_by_condition(runs, ("arm",))
-    assert set(grouped) == {("cold",), ("warm",)}
+    assert set(grouped) == {("cold",), ("informed",)}
     assert all(len(members) == 2 for members in grouped.values())
 
 
@@ -126,9 +126,9 @@ def test_a_field_reads_from_the_run_or_from_its_cell(results):
 
 
 def test_a_condition_label_names_only_what_distinguishes_it():
-    assert describe_condition(("arm",), ("warm",)) == "warm"
-    assert describe_condition(("arm", "addressed"), ("warm", 3)) == (
-        "warm, variables commented on=3"
+    assert describe_condition(("arm",), ("informed",)) == "informed"
+    assert describe_condition(("arm", "addressed"), ("informed", 3)) == (
+        "informed, variables commented on=3"
     )
     assert describe_condition((), ()) == "all runs"
 
@@ -138,8 +138,8 @@ def test_only_runs_matching_every_selection_are_kept(results):
     from brbwarm.dashboard.app import matching
 
     runs = discover_runs(results)
-    selected = matching(runs, {"arm": ["warm"], "problem": ["needle"]})
-    assert {run.arm for run in selected} == {"warm"}
+    selected = matching(runs, {"arm": ["informed"], "problem": ["needle"]})
+    assert {run.arm for run in selected} == {"informed"}
     assert matching(runs, {"arm": []}) == []
 
 
@@ -147,7 +147,7 @@ def test_a_field_pinned_to_one_value_is_not_compared_across():
     pytest.importorskip("dash")
     from brbwarm.dashboard.app import distinguishing_fields
 
-    assert distinguishing_fields({"arm": ["cold", "warm"], "n": [10]}) == ("arm",)
+    assert distinguishing_fields({"arm": ["cold", "informed"], "n": [10]}) == ("arm",)
     assert distinguishing_fields({"arm": ["cold"], "n": [10]}) == ()
 
 
@@ -164,7 +164,7 @@ def test_seeds_are_summarised_into_one_line_per_condition(results):
     assert len(series) == 2
     assert len(colours) == 2
     assert label == "IGD to the analytic front"
-    assert {name for name, _ in series} == {"cold", "warm"}
+    assert {name for name, _ in series} == {"cold", "informed"}
 
 
 def test_a_condition_pools_the_points_of_its_seeds(results):
@@ -233,10 +233,10 @@ def test_objectives_default_to_the_last_generation(results):
 
 
 def test_a_missing_record_is_reported_clearly(results):
-    directory = results / "needle" / "nsga3" / "oracle" / CELL / "seed-1"
+    directory = results / "needle" / "nsga3" / "clueless" / CELL / "seed-1"
     directory.mkdir(parents=True)
     (directory / "metrics.json").write_text("{}", encoding="utf-8")
-    run = next(run for run in discover_runs(results) if run.arm == "oracle")
+    run = next(run for run in discover_runs(results) if run.arm == "clueless")
     with pytest.raises(FileNotFoundError, match="No run record"):
         objectives_at(run)
 

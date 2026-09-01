@@ -11,6 +11,7 @@ from functools import partial
 
 from brbwarm.problem.base import Difficulty, ReferentialProblem
 from brbwarm.problem.boxed import BoxedProblem
+from brbwarm.problem.dtlz1 import DTLZ1Family
 from brbwarm.problem.dtlz2 import DTLZ2Family
 from brbwarm.problem.family import ProblemFamily
 
@@ -19,6 +20,10 @@ NEEDLE = "needle"
 
 # Name of DESDEO's DTLZ2, read referentially.
 DTLZ2 = "dtlz2"
+
+# Name of DESDEO's DTLZ1, which shares DTLZ2's structure but is multimodal, so
+# an optimizer does not simply solve it within the budget.
+DTLZ1 = "dtlz1"
 
 # Name of DESDEO's vehicle crashworthiness problem, read referentially. Five
 # member thicknesses in millimetres against mass, acceleration and intrusion.
@@ -44,11 +49,34 @@ def _rocket() -> "Problem":  # noqa: F821
     return rocket_injector_design()
 
 
+# Name of DESDEO's car side impact problem, read referentially. Seven member
+# thicknesses and dimensions against weight and two occupant safety measures.
+# The widest real problem available, which is why it is here: the two others
+# have four and five variables, and how a prior fares as the decision space
+# grows is otherwise unmeasurable.
+CARSIDE = "carside"
+
+
+def _carside() -> "Problem":  # noqa: F821
+    """Return DESDEO's car side impact problem at three objectives.
+
+    Its ten constraints are dropped. That is what the RE suite's own ``re41``
+    does with this same problem, so the unconstrained reading is the
+    conventional one rather than a convenience taken here; the referential
+    machinery has nowhere to put a constraint in any case.
+    """
+    from desdeo.problem.testproblems import car_side_impact
+
+    return car_side_impact(three_obj=True).model_copy(update={"constraints": None})
+
+
 PROBLEMS: dict[str, Callable[[Difficulty], ReferentialProblem]] = {
     NEEDLE: ProblemFamily.from_cell,
     DTLZ2: DTLZ2Family.from_cell,
+    DTLZ1: DTLZ1Family.from_cell,
     CRASHWORTHINESS: partial(BoxedProblem.from_cell, CRASHWORTHINESS, _crashworthiness),
     ROCKET: partial(BoxedProblem.from_cell, ROCKET, _rocket),
+    CARSIDE: partial(BoxedProblem.from_cell, CARSIDE, _carside),
 }
 
 

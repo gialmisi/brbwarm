@@ -34,7 +34,7 @@ from brbwarm.harness.environment import library_provenance
 from brbwarm.harness.seeds import rng
 from brbwarm.metrics.convergence import summarise_convergence
 from brbwarm.metrics.quality import score_prior
-from brbwarm.prior.brb import BRBPrior
+from brbwarm.prior.brb import EVERY, BRBPrior
 from brbwarm.prior.initialization import cold_latin_hypercube
 from brbwarm.prior.sources import ARMS, PRIOR_ARMS, simulated_prior
 from brbwarm.problem.reference import (
@@ -123,21 +123,20 @@ def initial_population(args: argparse.Namespace) -> int:
     def realised_size() -> int:
         """Return the population size the algorithm will settle on.
 
-        Taken from the caller when supplied. Deriving it costs a DESDEO import
-        of nearly three seconds, and the value is the same for every cell of a
-        sweep, so an orchestrator computes it once and passes it down rather
-        than having each job rediscover it.
+        Taken from the caller when supplied, since deriving it costs a DESDEO
+        import of nearly three seconds and an orchestrator already knows it.
+        Otherwise from the cell, which is where the population is decided. The
+        configuration's own size is a fallback for callers with no cell, and
+        using it here would run a cell at a size its identifier does not name.
         """
         if args.population_size is not None:
             return int(args.population_size)
         from brbwarm.glue.emo import effective_population_size
 
-        return effective_population_size(args.algorithm, config.emo.population_size)
+        return effective_population_size(args.algorithm, cell.population)
 
     if config.emo.engine == "placeholder":
-        population = placeholders.random_initial_population(
-            config.emo.population_size, cell.n, generator
-        )
+        population = placeholders.random_initial_population(cell.population, cell.n, generator)
         provenance["source"] = "placeholder:uniform"
     elif args.arm == "cold":
         # Built at the size the algorithm will settle on rather than the size
@@ -153,13 +152,15 @@ def initial_population(args: argparse.Namespace) -> int:
         rule_set = simulated_prior(
             family,
             args.arm,
-            addressed=cell.addressed,
+            rules=cell.regions,
             seed=int(generator.integers(2**32)),
-            quality=cell.quality,
-            regions=cell.regions,
         )
         prior = BRBPrior.construct_from_rules(rule_set)
-        population = prior.sample(size, seed=int(generator.integers(2**32)))
+        # Every rule contributes an equal share, and none is filtered out: the
+        # rules already describe designs the expert stands behind, and a second
+        # pass over the coarse vocabulary would discard regions it cannot tell
+        # apart rather than regions that are worse.
+        population = prior.sample(size, seed=int(generator.integers(2**32)), cells=EVERY)
         provenance["source"] = f"prior:{rule_set.provenance}"
         provenance["population_size"] = size
         # What the prior demonstrably knows, which is not the same as what it was
@@ -204,10 +205,15 @@ def run(args: argparse.Namespace) -> int:
         from brbwarm.glue.problem_adapter import as_desdeo_problem
 
         family = family_for(args.problem, cell)
+        # The cell decides the population, not the configuration's fallback.
+        # Passing the fallback here ran every cell at that size whatever its
+        # path said, which makes the population axis of a sweep fictitious
+        # while leaving the initial population the right size to hide it.
+        emo_config = config.emo.model_copy(update={"population_size": cell.population})
         record, emo_provenance = run_emo(
             problem=as_desdeo_problem(family),
             initial_population=population,
-            emo_config=config.emo,
+            emo_config=emo_config,
             budget=cell.budget,
             seed=int(generator.integers(2**32)),
             algorithm=args.algorithm,

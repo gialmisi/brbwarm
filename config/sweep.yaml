@@ -1,13 +1,29 @@
-# Main sweep: does qualitative, partial, honest input from a domain expert
-# measurably accelerate convergence, and does the benefit scale with how much
-# the expert can say?
+# Main sweep: does a decision maker's partial, qualitative description of
+# designs they know to be good give an EMO a better start than no description
+# at all, and does that still show at the budget horizon?
+#
+# A rule describes one design: which band each decision variable of it falls in,
+# and which band each objective it reached falls in. Nothing numeric survives
+# into a rule. The initial population is generated from the antecedents alone,
+# each rule contributing an equal share.
+#
+# Three arms. `informed` describes designs drawn from the problem's front, the
+# expert who knows what has worked. `clueless` guesses every rule outright, the
+# control that separates the worth of what is said from the worth of saying
+# anything. `cold` is a Latin hypercube and describes nothing.
+#
+# Two axes. `regions` is how many designs the expert describes, capped by how
+# many referential cells the problem's front actually occupies: three for the
+# needle, nine for the DTLZ problems, eighteen for crashworthiness, twenty eight
+# for rocket. `population` is how weak the search is, which decides whether a
+# better start still matters two hundred generations later.
 
 results_dir: results/sweep
 
-problems: [needle, dtlz2]
+problems: [needle, dtlz1, dtlz2, crashworthiness, rocket]
 algorithms: [nsga2, nsga3, rvea]
 
-arms: [cold, warm, oracle, wrong, uninformative]
+arms: [cold, informed, clueless]
 
 seeds: [1, 2, 3, 4, 5]
 
@@ -15,17 +31,43 @@ base_seed: 0
 reference_front_points: 500
 hypervolume_reference: 1.1
 
+# The grid every problem shares. A real problem fixes its own dimension, so `n`
+# and `k` are replaced below for those, as is `regions` where a front is too
+# concentrated to describe in more than a few statements.
 factors:
-  n: [10, 30]                 # needle is calibrated at 10; DTLZ2 needs 30
-  k: [8]                      # key variables
-  lambda: [8.0]               # calibrated for the needle; DTLZ2 has no coupling
-  epsilon: [0.01]             # inert for DTLZ2
-  quality: [1.0]              # the expert is trusted; only `wrong` departs
-  regions: [3]                # regions the expert describes, i.e. how many rules
-  addressed: [1, 2, 3, 5, 8]  # key variables each rule comments on
+  n: [10]
+  k: [8]
+  lambda: [8.0]              # the needle's coupling weight
+  epsilon: [0.01]            # the needle's filler weight
+  quality: [1.0]             # unused by these arms; kept so a cell keeps its shape
+  regions: [1, 2, 3]         # the needle's front occupies three cells
+  addressed: [8]             # every rule names every key variable, for now
+  population: [21, 36, 105]  # simplex lattice sizes over three objectives
   budget: [200]
+
+problem_factors:
+  dtlz1:
+    n: [7]
+    k: [5]
+    regions: [1, 2, 3, 5, 8]
+    addressed: [5]
+  dtlz2:
+    n: [7]
+    k: [5]
+    regions: [1, 2, 3, 5, 8]
+    addressed: [5]
+  crashworthiness:
+    n: [5]
+    k: [5]
+    regions: [1, 2, 3, 5, 8, 12]
+    addressed: [5]
+  rocket:
+    n: [4]
+    k: [4]
+    regions: [1, 2, 3, 5, 8, 12]
+    addressed: [4]
 
 emo:
   engine: desdeo
-  algorithm_note: population 100 resolves to 105, which every optimizer realises
-  population_size: 100
+  algorithm_note: population comes from the cell; this is the fallback elsewhere
+  population_size: 105

@@ -11,7 +11,7 @@ from brbwarm.harness.artifacts import load_initial_population
 from brbwarm.harness.cli import main
 
 CONFIG = {
-    "arms": ["cold", "warm"],
+    "arms": ["cold", "informed"],
     "seeds": [1, 2],
     "base_seed": 0,
     "factors": {
@@ -98,7 +98,8 @@ def test_a_cell_runs_end_to_end(config_path, tmp_path):
     population, record, metrics = _run_cell(config_path, tmp_path)
 
     array, provenance = load_initial_population(population)
-    assert array.shape == (6, 4)
+    # The cell's population, not the configuration's fallback of six.
+    assert array.shape == (21, 4)
     assert provenance["arm"] == "cold"
     assert provenance["cell"] == CELL
 
@@ -118,7 +119,7 @@ def test_a_cell_is_reproducible_in_isolation(config_path, tmp_path):
     )
 
 
-@pytest.mark.parametrize(("arm", "seed"), [("warm", 1), ("cold", 2)])
+@pytest.mark.parametrize(("arm", "seed"), [("informed", 1), ("cold", 2)])
 def test_arms_and_seeds_get_distinct_populations(config_path, tmp_path, arm, seed):
     baseline = load_initial_population(_run_cell(config_path, tmp_path / "base")[0])[0]
     other = load_initial_population(_run_cell(config_path, tmp_path / "other", arm, seed)[0])[0]
@@ -127,11 +128,11 @@ def test_arms_and_seeds_get_distinct_populations(config_path, tmp_path, arm, see
 
 def test_a_population_built_for_another_arm_is_refused(config_path, tmp_path):
     population = _run_cell(config_path, tmp_path)[0]
-    with pytest.raises(ValueError, match="built for arm 'cold', not 'warm'"):
+    with pytest.raises(ValueError, match="built for arm 'cold', not 'informed'"):
         main(
             [
                 "run",
-                *_cell_args(config_path, tmp_path / "x.parquet", arm="warm"),
+                *_cell_args(config_path, tmp_path / "x.parquet", arm="informed"),
                 "--initial-population",
                 str(population),
                 "--provenance",
@@ -143,7 +144,7 @@ def test_a_population_built_for_another_arm_is_refused(config_path, tmp_path):
 def test_summarise_collects_every_cell(config_path, tmp_path):
     paths = [
         _run_cell(config_path, tmp_path / f"{arm}-{seed}", arm, seed)[2]
-        for arm in ("cold", "warm")
+        for arm in ("cold", "informed")
         for seed in (1, 2)
     ]
     out = tmp_path / "summary.parquet"
@@ -151,7 +152,7 @@ def test_summarise_collects_every_cell(config_path, tmp_path):
 
     summary = pl.read_parquet(out)
     assert summary.height == 4
-    assert summary["arm"].to_list() == ["cold", "cold", "warm", "warm"]
+    assert summary["arm"].to_list() == ["cold", "cold", "informed", "informed"]
 
 
 def _real_config(path):
@@ -168,7 +169,7 @@ def test_an_unknown_arm_is_rejected(config_path, tmp_path):
         main(["initial-population", *_cell_args(config_path, tmp_path / "x.npz", arm="sideways")])
 
 
-@pytest.mark.parametrize("arm", ["warm", "oracle", "wrong", "uninformative"])
+@pytest.mark.parametrize("arm", ["informed", "clueless"])
 def test_prior_arms_build_a_population_from_a_rule_set(config_path, tmp_path, arm):
     _real_config(config_path)
     out = tmp_path / "initial_population.npz"
@@ -185,7 +186,7 @@ def test_prior_arms_build_a_population_from_a_rule_set(config_path, tmp_path, ar
 def test_prior_quality_reaches_the_metrics(config_path, tmp_path):
     """It is measured at the first stage and needed at the last."""
     _real_config(config_path)
-    metrics_path = _run_cell(config_path, tmp_path, arm="warm")[2]
+    metrics_path = _run_cell(config_path, tmp_path, arm="informed")[2]
     computed = json.loads(metrics_path.read_text(encoding="utf-8"))
     assert "precision" in computed
     assert "measured_coverage" in computed
@@ -197,11 +198,11 @@ def test_a_stale_provenance_is_not_written_when_the_arm_mismatches(config_path, 
     _real_config(config_path)
     population = _run_cell(config_path, tmp_path)[0]
     provenance = tmp_path / "stale.json"
-    with pytest.raises(ValueError, match="built for arm 'cold', not 'warm'"):
+    with pytest.raises(ValueError, match="built for arm 'cold', not 'informed'"):
         main(
             [
                 "run",
-                *_cell_args(config_path, tmp_path / "x.parquet", arm="warm"),
+                *_cell_args(config_path, tmp_path / "x.parquet", arm="informed"),
                 "--initial-population",
                 str(population),
                 "--provenance",
@@ -259,3 +260,41 @@ def test_metrics_carry_the_library_provenance(config_path, tmp_path):
     assert computed["brbwarm_version"]
     # Present as keys even when an install records no commit.
     assert "desdeo_commit" in computed
+
+
+def test_the_optimizer_runs_at_the_cell_population_not_the_fallback(tmp_path):
+    """The size the search runs at must be the cell's, not the configuration's.
+
+    These disagree on purpose here: the cell asks for 21 and the fallback says
+    6. Passing the fallback to the optimizer ran every cell at one size whatever
+    its path said, which the initial population could not reveal, since that was
+    built at the right size and grown on the first generation. A whole sweep's
+    population axis was fictitious before this was noticed.
+    """
+    config = dict(CONFIG)
+    config["emo"] = {"engine": "desdeo", "population_size": 6}
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+
+    population = tmp_path / "initial_population.npz"
+    record = tmp_path / "run_record.parquet"
+    provenance = tmp_path / "run_provenance.json"
+    assert main(["initial-population", *_cell_args(path, population)]) == 0
+    assert (
+        main(
+            [
+                "run",
+                *_cell_args(path, record),
+                "--initial-population",
+                str(population),
+                "--provenance",
+                str(provenance),
+            ]
+        )
+        == 0
+    )
+
+    frame = pl.read_parquet(record)
+    last = frame.filter(pl.col("generation") == frame["generation"].max())
+    assert len(last) == 21
+    assert json.loads(provenance.read_text())["population_size"] == 21
