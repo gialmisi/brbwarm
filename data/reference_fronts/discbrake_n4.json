@@ -1,0 +1,20 @@
+{
+  "algorithms": [
+    "nsga3",
+    "rvea",
+    "nsga2"
+  ],
+  "front_points": 3088,
+  "generations": 2000,
+  "instance": "n4",
+  "pooled_feasible": 3389,
+  "pooled_solutions": 3389,
+  "population_size": 990,
+  "population_size_requested": 1000,
+  "problem": "discbrake",
+  "seeds": [
+    1,
+    2,
+    3
+  ]
+}

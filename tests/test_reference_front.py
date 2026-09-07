@@ -165,3 +165,79 @@ def test_generating_a_front_twice_gives_the_same_front():
     first = generate_reference_front(family, "dtlz2", **settings)
     second = generate_reference_front(family, "dtlz2", **settings)
     np.testing.assert_allclose(first.objectives, second.objectives)
+
+
+class TestFeasibility:
+    """A front is what an admissible design can reach, not what any point can.
+
+    An infeasible solution can dominate every feasible one, so pooling without
+    checking would store a front no design achieves and every IGD taken against
+    it would be measured from a fiction.
+    """
+
+    def _family(self):
+        from dataclasses import dataclass
+
+        from brbwarm.problem.registry import family_for
+
+        @dataclass(frozen=True)
+        class Cell:
+            n: int
+            k: int
+            lam: float = 0.0
+            epsilon: float = 0.0
+
+        return family_for("carsidec", Cell(n=7, k=7))
+
+    def _front(self, family):
+        return generate_reference_front(
+            family,
+            "carsidec",
+            algorithms=("nsga3",),
+            population_size=36,
+            generations=8,
+            seeds=(1,),
+        )
+
+    def test_a_stored_front_holds_only_feasible_designs(self):
+        """What every later IGD is measured against."""
+        family = self._family()
+        front = self._front(family)
+        assert front.variables is not None
+        assert bool(family.feasible(front.variables).all())
+
+    def test_the_record_says_how_many_survived_the_check(self):
+        """The counts have to narrow: pooled, then feasible, then non-dominated."""
+        front = self._front(self._family())
+        assert front.provenance["pooled_feasible"] <= front.provenance["pooled_solutions"]
+        assert front.provenance["front_points"] <= front.provenance["pooled_feasible"]
+
+    def test_a_run_that_never_reached_the_feasible_region_is_refused(self):
+        """Better to fail than to store a front made entirely of broken designs."""
+        import numpy as np
+
+        family = self._family()
+        family.violations = lambda x: np.ones(len(np.atleast_2d(x)))
+        with pytest.raises(ValueError, match="breaks a constraint"):
+            self._front(family)
+
+
+def test_a_two_objective_front_round_trips_and_is_measurable(tmp_path):
+    """The study began at three objectives; the two-objective problems must not be second class."""
+    import polars as pl
+
+    from brbwarm.metrics.convergence import hypervolume_trajectory, igd_trajectory
+    from brbwarm.problem.reference import ReferenceFront, load_reference_front, save_reference_front
+
+    objectives = np.array([[0.0, 1.0], [0.5, 0.5], [1.0, 0.0]])
+    path = save_reference_front(
+        tmp_path / "two.parquet",
+        ReferenceFront(objectives=objectives, variables=None, provenance={}),
+    )
+    loaded = load_reference_front(path)
+    assert loaded.objectives.shape == (3, 2)
+    assert np.allclose(loaded.objectives, objectives)
+
+    record = pl.DataFrame({"f_1": [0.2, 0.4, 0.2], "f_2": [0.8, 0.6, 0.9], "generation": [0, 0, 1]})
+    assert igd_trajectory(record, loaded.objectives).shape == (2,)
+    assert hypervolume_trajectory(record).shape == (2,)

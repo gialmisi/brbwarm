@@ -12,7 +12,7 @@ import numpy as np
 import polars as pl
 import pytest
 from desdeo.problem.evaluator import PolarsEvaluator
-from desdeo.problem.testproblems import vehicle_crashworthiness
+from desdeo.problem.testproblems import car_side_impact, vehicle_crashworthiness
 
 from brbwarm.problem.boxed import N_OBJECTIVES, BoxedProblem
 from brbwarm.problem.registry import CRASHWORTHINESS, available_problems, family_for
@@ -238,12 +238,14 @@ def test_k_must_fit_the_problem(k):
         _family(k=k)
 
 
-def test_a_two_objective_problem_is_refused():
-    """The study is three-objective throughout."""
+def test_a_single_objective_problem_is_refused_and_two_are_accepted():
+    """At least two objectives; a boxed problem carries its own count."""
     from desdeo.problem.testproblems import binh_and_korn
+    from desdeo.problem.testproblems.single_objective import rosenbrock_disk
 
-    with pytest.raises(ValueError, match="objectives, expected 3"):
-        BoxedProblem("binh", binh_and_korn, k=2)
+    with pytest.raises(ValueError, match="expected at least 2"):
+        BoxedProblem("rosenbrock", rosenbrock_disk, k=2)
+    assert BoxedProblem("binh", binh_and_korn, k=2).n_objectives == 2
 
 
 def _with_front(tmp_path, monkeypatch, objectives):
@@ -302,3 +304,80 @@ def test_bounds_are_the_extremes_a_narrowed_front_can_miss(tmp_path, monkeypatch
     # The point carrying those extremes really is absent from the narrowed set,
     # so the two would disagree if bounds followed it.
     assert not any(np.allclose(row, objectives[57]) for row in narrowed)
+
+
+class TestConstraints:
+    """Constraints on a boxed problem, and the feasibility they decide.
+
+    Car side impact is the only registered problem stated both ways, so it is
+    also the only one where the two readings can be checked against each other.
+    """
+
+    def _constrained(self) -> BoxedProblem:
+        return family_for("carsidec", Cell(n=7, k=7))
+
+    def _unconstrained(self) -> BoxedProblem:
+        return family_for("carside", Cell(n=7, k=7))
+
+    def test_constraints_reach_the_unit_cube_problem(self):
+        """The constraint expressions survive the restatement."""
+        problem = self._constrained().desdeo_problem()
+        assert problem.constraints is not None
+        assert len(problem.constraints) == 10
+
+    def test_a_problem_without_constraints_never_reports_a_violation(self):
+        """The unconstrained reading is the same problem with the ten dropped."""
+        family = self._unconstrained()
+        assert family.desdeo_problem().constraints is None
+        points = np.random.default_rng(0).random((64, family.n))
+        assert np.all(family.violations(points) == 0.0)
+        assert np.all(family.feasible(points))
+
+    def test_violations_are_never_negative_and_agree_with_feasible(self):
+        """Slack in a satisfied constraint must not offset a broken one."""
+        family = self._constrained()
+        points = np.random.default_rng(1).random((256, family.n))
+        violations = family.violations(points)
+        assert np.all(violations >= 0.0)
+        assert np.array_equal(family.feasible(points), violations == 0.0)
+
+    def test_some_of_the_unit_cube_is_infeasible(self):
+        """The constraints bind, so the reading is worth having.
+
+        A share is asserted loosely rather than exactly: the point is that the
+        feasible region is a minority of the box and not the whole of it, which
+        is what makes the problem a useful constrained case at all.
+        """
+        family = self._constrained()
+        points = np.random.default_rng(2).random((2000, family.n))
+        share = float(family.feasible(points).mean())
+        assert 0.05 < share < 0.5
+
+    def test_feasibility_matches_the_problem_in_its_own_units(self):
+        """The unit cube must not move the feasible region."""
+        family = self._constrained()
+        points = np.random.default_rng(3).random((128, family.n))
+        original = car_side_impact(three_obj=True)
+        frame = pl.DataFrame(
+            {
+                variable.symbol: family.to_units(points)[:, index]
+                for index, variable in enumerate(original.variables)
+            }
+        )
+        evaluated = PolarsEvaluator(problem=original).evaluate(frame)
+        symbols = [constraint.symbol for constraint in original.constraints]
+        directly = np.maximum(0.0, evaluated.select(symbols).to_numpy()).sum(axis=1) == 0.0
+        assert np.array_equal(family.feasible(points), directly)
+
+    def test_the_two_readings_share_their_objectives(self):
+        """Dropping the constraints must not change what is being optimised."""
+        points = np.random.default_rng(4).random((32, 7))
+        assert np.allclose(
+            self._constrained().evaluate(points), self._unconstrained().evaluate(points)
+        )
+
+    def test_the_wrong_width_is_refused(self):
+        """A point of the wrong width is a mistake, not something to broadcast."""
+        family = self._constrained()
+        with pytest.raises(ValueError, match="Expected 7 variables"):
+            family.violations(np.zeros((4, 3)))

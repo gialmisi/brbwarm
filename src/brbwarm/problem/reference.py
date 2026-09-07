@@ -15,6 +15,7 @@ more than any one of them.
 """
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -47,7 +48,7 @@ class ReferenceFront:
     """An approximated front and the record of what produced it.
 
     Attributes:
-        objectives: Non-dominated objective vectors, shape ``(n_points, 3)``.
+        objectives: Non-dominated objective vectors, shape ``(n_points, n_objectives)``.
         variables: The decision vectors that produced them, shape
             ``(n_points, n)``, or ``None`` for a front stored before these were
             kept. A front is the only record of what a good design looks like
@@ -97,7 +98,10 @@ def save_reference_front(path: str | Path, front: ReferenceFront) -> Path:
     """
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    frame = pl.DataFrame(front.objectives, schema=["f_1", "f_2", "f_3"], orient="row")
+    width = np.asarray(front.objectives).shape[1]
+    frame = pl.DataFrame(
+        front.objectives, schema=[f"f_{i + 1}" for i in range(width)], orient="row"
+    )
     if front.variables is not None:
         schema = [f"x_{index + 1}" for index in range(front.variables.shape[1])]
         frame = pl.concat(
@@ -132,7 +136,10 @@ def load_reference_front(path: str | Path) -> ReferenceFront:
             f"comparable against the same front."
         )
     frame = pl.read_parquet(source)
-    objectives = frame.select("f_1", "f_2", "f_3").to_numpy()
+    objective_names = sorted(
+        (c for c in frame.columns if re.fullmatch(r"f_\d+", c)), key=lambda c: int(c[2:])
+    )
+    objectives = frame.select(objective_names).to_numpy()
     columns = [name for name in frame.columns if name.startswith("x_")]
     variables = np.asarray(frame.select(columns).to_numpy(), dtype=float) if columns else None
     record = _provenance_path(source)
@@ -227,7 +234,7 @@ def generate_reference_front(
     if not seeds:
         raise ValueError("At least one seed is needed to build a front.")
 
-    realised = nearest_lattice_size(population_size)
+    realised = nearest_lattice_size(population_size, getattr(family, "n_objectives", 3))
     desdeo_problem = as_desdeo_problem(family)
     config = EMOConfig(engine="desdeo", population_size=realised)
 
@@ -235,6 +242,7 @@ def generate_reference_front(
     # what they are, not x_1..x_n. Objectives are already canonical by the time
     # a run record is built.
     symbols = [variable.symbol for variable in desdeo_problem.variables]
+    objective_symbols = [objective.symbol for objective in desdeo_problem.objectives]
 
     pooled_objectives, pooled_variables = [], []
     for algorithm in algorithms:
@@ -244,11 +252,28 @@ def generate_reference_front(
                 desdeo_problem, population, config, generations, seed, algorithm=algorithm
             )
             final = record.filter(pl.col("generation") == record["generation"].max())
-            pooled_objectives.append(final.select("f_1", "f_2", "f_3").to_numpy())
+            pooled_objectives.append(final.select(objective_symbols).to_numpy())
             pooled_variables.append(final.select(symbols).to_numpy())
 
     all_objectives = np.vstack(pooled_objectives)
     all_variables = np.vstack(pooled_variables)
+
+    # An infeasible solution can dominate every feasible one, so a front pooled
+    # without checking would be a fiction and every IGD measured against it
+    # would be wrong. Problems stated without constraints report no violation
+    # and pass through unchanged.
+    pooled = len(all_objectives)
+    violations = getattr(family, "violations", None)
+    if violations is not None:
+        feasible = violations(all_variables) == 0.0
+        if not feasible.any():
+            raise ValueError(
+                f"Every pooled solution for {problem} breaks a constraint, so there is no "
+                "front to store. The optimizer never reached the feasible region."
+            )
+        all_objectives = all_objectives[feasible]
+        all_variables = all_variables[feasible]
+
     keep = non_dominated_indices(all_objectives)
     objectives = all_objectives[keep]
     variables = all_variables[keep]
@@ -263,7 +288,8 @@ def generate_reference_front(
             "population_size": realised,
             "population_size_requested": population_size,
             "generations": generations,
-            "pooled_solutions": int(len(all_objectives)),
+            "pooled_solutions": pooled,
+            "pooled_feasible": int(len(all_objectives)),
             "front_points": int(len(objectives)),
         },
     )

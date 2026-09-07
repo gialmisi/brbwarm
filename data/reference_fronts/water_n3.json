@@ -1,0 +1,20 @@
+{
+  "algorithms": [
+    "nsga3",
+    "rvea",
+    "nsga2"
+  ],
+  "front_points": 5423,
+  "generations": 2000,
+  "instance": "n3",
+  "pooled_feasible": 6009,
+  "pooled_solutions": 6009,
+  "population_size": 1001,
+  "population_size_requested": 1000,
+  "problem": "water",
+  "seeds": [
+    1,
+    2,
+    3
+  ]
+}

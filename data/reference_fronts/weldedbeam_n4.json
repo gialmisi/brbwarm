@@ -1,0 +1,20 @@
+{
+  "algorithms": [
+    "nsga3",
+    "rvea",
+    "nsga2"
+  ],
+  "front_points": 3013,
+  "generations": 2000,
+  "instance": "n4",
+  "pooled_feasible": 3273,
+  "pooled_solutions": 3273,
+  "population_size": 990,
+  "population_size_requested": 1000,
+  "problem": "weldedbeam",
+  "seeds": [
+    1,
+    2,
+    3
+  ]
+}

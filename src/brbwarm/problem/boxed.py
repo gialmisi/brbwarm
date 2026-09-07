@@ -39,8 +39,10 @@ if TYPE_CHECKING:
     from desdeo.problem import Problem
     from desdeo.problem.evaluator import PolarsEvaluator
 
-# Number of objectives. Fixed, as the rest of the study is three-objective.
+# The objective count the analytic families use, and the default elsewhere. A
+# boxed problem carries its own count and needs at least two.
 N_OBJECTIVES = 3
+MIN_OBJECTIVES = 2
 
 
 class BoxedProblem(ReferentialProblem):
@@ -71,10 +73,11 @@ class BoxedProblem(ReferentialProblem):
         self._builder = builder
         original = builder()
 
-        if len(original.objectives) != N_OBJECTIVES:
+        if len(original.objectives) < MIN_OBJECTIVES:
             raise ValueError(
-                f"{name} has {len(original.objectives)} objectives, expected {N_OBJECTIVES}."
+                f"{name} has {len(original.objectives)} objectives, expected at least {MIN_OBJECTIVES}."
             )
+        self.n_objectives = len(original.objectives)
         for variable in original.variables:
             if variable.lowerbound is None or variable.upperbound is None:
                 raise ValueError(f"{name} variable {variable.symbol!r} is unbounded.")
@@ -190,8 +193,17 @@ class BoxedProblem(ReferentialProblem):
                     "referential vocabulary means the same thing here as elsewhere."
                 ),
                 variables=variables,
-                extra_funcs=list(self._original.extra_funcs or []) + extras,
+                # The unit-cube definitions come first: a problem's own extra
+                # functions may refer to its variables, and the evaluator reads
+                # these in order, so a definition placed after its use is not
+                # found at all.
+                constants=self._original.constants,
+                extra_funcs=extras + list(self._original.extra_funcs or []),
                 objectives=self._original.objectives,
+                # Constraints come across untouched, for the same reason the
+                # objectives do: they refer to the original variable symbols,
+                # and those exist here as extra functions of the unit cube.
+                constraints=self._original.constraints,
             )
         return self._problem
 
@@ -228,6 +240,48 @@ class BoxedProblem(ReferentialProblem):
             if objective.maximize:
                 objectives[:, index] = -objectives[:, index]
         return objectives
+
+    def violations(self, x: np.ndarray) -> np.ndarray:
+        """Return each point's total constraint violation, zero where feasible.
+
+        Follows DESDEO's convention that a positive constraint value means the
+        constraint is broken, so the violation is the positive part summed over
+        constraints.
+
+        Args:
+            x: Decision vectors of shape ``(n_points, n)`` or ``(n,)``.
+
+        Returns:
+            Violations of shape ``(n_points,)``. All zero for a problem stated
+            without constraints, which keeps callers free of a special case.
+        """
+        import polars as pl
+        from desdeo.problem.evaluator import PolarsEvaluator
+
+        array = np.atleast_2d(np.asarray(x, dtype=float))
+        if array.shape[1] != self.n:
+            raise ValueError(f"Expected {self.n} variables, got {array.shape[1]}.")
+        if not self._original.constraints:
+            return np.zeros(len(array))
+        if self._evaluator is None:
+            self._evaluator = PolarsEvaluator(self.desdeo_problem())
+
+        symbols = [f"u_{index + 1}" for index in range(self.n)]
+        frame = self._evaluator.evaluate(pl.DataFrame(array, schema=symbols, orient="row"))
+        columns = [constraint.symbol for constraint in self._original.constraints]
+        values = np.asarray(frame.select(columns).to_numpy(), dtype=float)
+        return np.maximum(0.0, values).sum(axis=1)
+
+    def feasible(self, x: np.ndarray) -> np.ndarray:
+        """Return which points break no constraint.
+
+        Args:
+            x: Decision vectors of shape ``(n_points, n)`` or ``(n,)``.
+
+        Returns:
+            A boolean array of shape ``(n_points,)``.
+        """
+        return self.violations(x) == 0.0
 
     @cached_property
     def _cell_objectives(self) -> np.ndarray:
