@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from brbwarm.harness.cli import main
-from brbwarm.harness.sweep import result_path
+from brbwarm.harness.sweep import cell_path
 
 SWEEP = {
     "problems": ["truss"],
@@ -31,13 +31,12 @@ def test_no_subcommand_prints_help(capsys):
     assert "reference-front" in capsys.readouterr().out
 
 
-def test_a_sweep_writes_one_result_file_per_optimizer_and_population(config_path, tmp_path):
+def test_a_sweep_writes_one_result_file_per_cell(config_path, tmp_path):
     out = tmp_path / "results"
     assert main(["sweep", "--config", str(config_path), "--out", str(out)]) == 0
-    path = result_path(out, "nsga2", 10)
+    path = cell_path(out, "nsga2", 10, "truss")
     assert path.is_file()
-    results = json.loads(path.read_text(encoding="utf-8"))
-    record = results["truss"]
+    record = json.loads(path.read_text(encoding="utf-8"))
     assert record["population"] == 10
     for arm in SWEEP["arms"]:
         assert len(record[arm]["igd"]) == 2
@@ -47,9 +46,9 @@ def test_a_sweep_writes_one_result_file_per_optimizer_and_population(config_path
     assert record["interview"]["rules"][0] > 0
     assert len(record["interview"]["cover"][0]) == 3
     assert record["cold"]["cover"] == [[], []]
-    assert results["_provenance"]["algorithm"] == "nsga2"
-    assert results["_provenance"]["config"]["evaluations"] == 30
-    assert "desdeo_version" in results["_provenance"]
+    assert record["_provenance"]["algorithm"] == "nsga2"
+    assert record["_provenance"]["config"]["evaluations"] == 30
+    assert "desdeo_version" in record["_provenance"]
 
 
 def test_a_sweep_can_be_restricted_to_some_problems_and_refuses_unknown_ones(config_path, tmp_path):

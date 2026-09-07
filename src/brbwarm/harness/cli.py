@@ -4,9 +4,9 @@ Three stages, each reading and writing files, so that a sweep can be rerun
 in part and its report regenerated from the stored results:
 
 * ``reference-front`` approximates and stores a problem's front, once.
-* ``sweep`` runs every arm on every problem, optimizer, population and seed a
-  configuration names, and writes one result file per optimizer and
-  population.
+* ``sweep`` runs every arm and seed of the cells a configuration names, one
+  problem at one optimizer and population size each, and writes one result
+  file per cell; a workflow runs the cells as separate jobs.
 * ``report`` turns the result files into a table of wins and losses and one
   figure per optimizer and population.
 """
@@ -89,6 +89,8 @@ def sweep(args: argparse.Namespace) -> int:
     written = run_sweep(
         config,
         Path(args.out),
+        algorithms=[args.algorithm] if args.algorithm else None,
+        populations=[args.population] if args.population else None,
         problems=args.problems.split(",") if args.problems else None,
         front_directory=args.fronts,
         log=print,
@@ -154,6 +156,10 @@ def build_parser() -> argparse.ArgumentParser:
     sweep_parser.add_argument("--out", required=True, type=Path, help="Where results go.")
     sweep_parser.add_argument(
         "--problems", default=None, help="Comma-separated subset of the configured problems."
+    )
+    sweep_parser.add_argument("--algorithm", default=None, help="One of the configured optimizers.")
+    sweep_parser.add_argument(
+        "--population", type=int, default=None, help="One of the configured population sizes."
     )
     sweep_parser.add_argument(
         "--fronts", type=Path, default=None, help="Where the stored fronts are."

@@ -1,0 +1,87 @@
+"""One job per cell of the sweep, then one report over all of them.
+
+A cell is one problem at one optimizer and one population size; every seed
+and arm runs inside it, so that the arms of a repetition share the
+optimizer's random stream and differ only in their initial population.
+
+    config/paper.yaml -> results/<sweep>/<algorithm>_p<population>/<problem>.json
+                      -> results/<sweep>/report/tables.md and figures
+
+Rules carry no logic: each shells out to one `brbwarm` subcommand. Results
+are not under version control; the stored fronts under data/ are.
+"""
+
+from pathlib import Path
+
+import yaml
+
+from brbwarm.config import SweepConfig
+
+
+configfile: "config/paper.yaml"
+
+
+RESULTS = Path(config.get("results_dir", "results/paper"))
+SWEEP = SweepConfig.model_validate({k: v for k, v in config.items() if k != "results_dir"})
+
+# The rules hand the CLI the configuration Snakemake resolved, written back
+# out, so that a configuration given on the command line and merged over the
+# declared one is what every job reads, and the results record what ran.
+RESOLVED = (RESULTS / "resolved_config.yaml").resolve()
+RESOLVED.parent.mkdir(parents=True, exist_ok=True)
+RESOLVED.write_text(
+    yaml.safe_dump(SWEEP.model_dump(), sort_keys=True), encoding="utf-8"
+)
+
+CELL = str(RESULTS / "{algorithm}_p{population}" / "{problem}.json")
+
+
+wildcard_constraints:
+    algorithm="|".join(SWEEP.algorithms),
+    population="|".join(str(size) for size in SWEEP.populations),
+    problem="|".join(SWEEP.problems),
+
+
+rule all:
+    input:
+        RESULTS / "report" / "tables.md",
+
+
+rule cell:
+    """Every arm and seed of one problem at one optimizer and population size."""
+    input:
+        config=str(RESOLVED),
+    output:
+        CELL,
+    params:
+        results=str(RESULTS),
+    conda:
+        "envs/brbwarm.yaml"
+    shell:
+        "brbwarm sweep"
+        " --config {input.config}"
+        " --out {params.results}"
+        " --algorithm {wildcards.algorithm}"
+        " --population {wildcards.population}"
+        " --problems {wildcards.problem}"
+
+
+rule report:
+    """The wins table and one figure per optimizer and population."""
+    input:
+        expand(
+            CELL,
+            algorithm=SWEEP.algorithms,
+            population=SWEEP.populations,
+            problem=SWEEP.problems,
+        ),
+    output:
+        RESULTS / "report" / "tables.md",
+    params:
+        results=str(RESULTS),
+        report=str(RESULTS / "report"),
+        arms=",".join(SWEEP.arms),
+    conda:
+        "envs/brbwarm.yaml"
+    shell:
+        "brbwarm report --results {params.results} --out {params.report} --arms {params.arms}"

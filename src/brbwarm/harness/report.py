@@ -31,22 +31,25 @@ FALLBACK_COLOUR = "#1f77b4"
 
 
 def load_results(directory: Path) -> dict[tuple[str, int], dict[str, Any]]:
-    """Return every result file in *directory*, keyed by optimizer and population asked.
+    """Return every cell file under *directory*, grouped by optimizer and population asked.
 
     Args:
-        directory: Where `brbwarm.harness.sweep.run_sweep` wrote.
+        directory: Where `brbwarm.harness.sweep.run_sweep` wrote, holding one
+            ``{algorithm}_p{population}`` directory per configuration with
+            one JSON file per problem.
 
     Returns:
-        A mapping from ``(algorithm, population)`` to the file's contents,
-        problems only, in file order.
+        A mapping from ``(algorithm, population)`` to ``{problem: record}``,
+        problems in file order, provenance left out.
     """
-    found = {}
-    for path in sorted(Path(directory).glob("*_p*.json")):
-        stem = path.stem
-        algorithm, _, population = stem.rpartition("_p")
-        data = json.loads(path.read_text(encoding="utf-8"))
-        found[(algorithm, int(population))] = {
-            key: value for key, value in data.items() if not key.startswith("_")
+    found: dict[tuple[str, int], dict[str, Any]] = {}
+    for path in sorted(Path(directory).glob("*_p*/*.json")):
+        algorithm, _, population = path.parent.name.rpartition("_p")
+        if not population.isdigit():
+            continue
+        record = json.loads(path.read_text(encoding="utf-8"))
+        found.setdefault((algorithm, int(population)), {})[path.stem] = {
+            key: value for key, value in record.items() if not key.startswith("_")
         }
     return found
 

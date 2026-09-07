@@ -1,17 +1,19 @@
 """Running a sweep: every arm on every problem, optimizer, population and seed.
 
-One cell is one problem, one optimizer, one population size and one seed.
-Every arm of a cell starts the same optimizer from its own initial population
-and runs to the same evaluation budget. What is kept per arm and seed is the
-trajectory of each indicator over generations, the share of the population
-that is feasible per generation, the set coverage against the cold arm in
-both directions per generation, and two scalars read off the trajectories:
-the head start, the generation at which the cold arm first reaches the arm's
-generation-one value, and the catch-up, the first generation at which the
-cold arm is no worse than the arm.
+One cell is one problem, one optimizer and one population size; every seed
+and every arm of the cell runs inside it. Every arm starts the same optimizer
+from its own initial population and runs to the same evaluation budget. What
+is kept per arm and seed is the trajectory of each indicator over
+generations, the share of the population that is feasible per generation,
+the set coverage against the cold arm in both directions per generation, and
+two scalars read off the trajectories: the head start, the generation at
+which the cold arm first reaches the arm's generation-one value, and the
+catch-up, the first generation at which the cold arm is no worse than the arm.
 
-Results are written as one JSON file per optimizer and population size, with
-one entry per problem.
+Each cell is written as its own JSON file, ``{algorithm}_p{population}/
+{problem}.json`` under the results directory, so that a workflow can run
+cells as separate jobs and a report can be made from whichever have
+finished.
 """
 
 import json
@@ -42,12 +44,12 @@ def _first(trajectory: Sequence[float], test: Callable[[float], bool]) -> int | 
     return hits[0] if hits else None
 
 
-def result_path(directory: Path, algorithm: str, population: int) -> Path:
-    """Return where the results of one optimizer at one population size are written."""
-    return Path(directory) / f"{algorithm}_p{population}.json"
+def cell_path(directory: Path, algorithm: str, population: int, problem: str) -> Path:
+    """Return where one cell's results are written."""
+    return Path(directory) / f"{algorithm}_p{population}" / f"{problem}.json"
 
 
-def run_problem(
+def run_cell(
     problem: BoxedProblem,
     config: SweepConfig,
     algorithm: str,
@@ -64,8 +66,8 @@ def run_problem(
         log: Where to send a line per seed, or ``None`` for silence.
 
     Returns:
-        A record with one entry per arm holding lists over seeds, plus the
-        realised population size.
+        A record with one entry per arm holding lists over seeds, the
+        realised population size, and the provenance of the run.
     """
     realised = nearest_lattice_size(population, problem.n_objectives)
     desdeo_problem = as_desdeo_problem(problem)
@@ -148,6 +150,13 @@ def run_problem(
                 record[arm][f"catch_{key}"].append(_first(caught, bool))
         if log is not None:
             log(f"  {problem.name} seed {seed} done ({time.time() - started:.0f}s)")
+    record["_provenance"] = {
+        "config": config.model_dump(),
+        "problem": problem.name,
+        "algorithm": algorithm,
+        "population_asked": population,
+        **library_provenance(),
+    }
     return record
 
 
@@ -155,46 +164,50 @@ def run_sweep(
     config: SweepConfig,
     directory: Path,
     *,
-    problems: list[str] | None = None,
+    algorithms: Sequence[str] | None = None,
+    populations: Sequence[int] | None = None,
+    problems: Sequence[str] | None = None,
     front_directory: Path | None = None,
     log: Callable[[str], None] | None = None,
 ) -> list[Path]:
-    """Run a whole sweep and write one result file per optimizer and population.
+    """Run the cells of a sweep and write one file per cell.
 
     Args:
         config: The sweep's settings.
-        directory: Where the result files go.
-        problems: Only these problems, or ``None`` for every one in the config.
+        directory: The results directory.
+        algorithms: Only these optimizers, or ``None`` for every one configured.
+        populations: Only these population sizes, or ``None`` for every one.
+        problems: Only these problems, or ``None`` for every one.
         front_directory: Where the stored fronts are, or ``None`` for the default.
         log: Where to send progress lines, or ``None`` for silence.
 
     Returns:
         The paths written.
+
+    Raises:
+        ValueError: If a requested problem, optimizer or population is not in
+            the configuration.
     """
-    names = list(problems) if problems is not None else list(config.problems)
-    unknown = [name for name in names if name not in config.problems]
-    if unknown:
-        raise ValueError(f"Problems {unknown} are not in the sweep's configuration.")
+
+    def chosen(asked: Sequence[Any] | None, configured: list[Any], what: str) -> list[Any]:
+        if asked is None:
+            return list(configured)
+        unknown = [item for item in asked if item not in configured]
+        if unknown:
+            raise ValueError(f"{what} {unknown} are not in the sweep's configuration.")
+        return list(asked)
+
     written = []
-    for algorithm in config.algorithms:
-        for population in config.populations:
-            path = result_path(directory, algorithm, population)
-            results: dict[str, Any] = {}
-            if path.exists():
-                results = json.loads(path.read_text(encoding="utf-8"))
-            if log is not None:
-                log(f"### {algorithm} population {population}")
-            for name in names:
-                results[name] = run_problem(
+    for algorithm in chosen(algorithms, config.algorithms, "Algorithms"):
+        for population in chosen(populations, config.populations, "Populations"):
+            for name in chosen(problems, config.problems, "Problems"):
+                if log is not None:
+                    log(f"### {algorithm} population {population} {name}")
+                record = run_cell(
                     build_problem(name, front_directory), config, algorithm, population, log
                 )
-            results["_provenance"] = {
-                "config": config.model_dump(),
-                "algorithm": algorithm,
-                "population_asked": population,
-                **library_provenance(),
-            }
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(results), encoding="utf-8")
-            written.append(path)
+                path = cell_path(directory, algorithm, population, name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(record), encoding="utf-8")
+                written.append(path)
     return written

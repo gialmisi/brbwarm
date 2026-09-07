@@ -1,0 +1,27 @@
+# Pinned environment for runs whose outputs are intended for the paper.
+#
+# The two libraries resolve from git at a fixed commit, not from the editable
+# working copies used during development. Bump a pin deliberately and re-run
+# the affected cells; never let a reported figure come from an unpinned
+# resolution. Once a release of either library contains the commit pinned
+# here, replace the SHA with that version number.
+#
+# Snakemake builds this only under `--use-conda`; without that flag the
+# workflow runs in the active development environment.
+name: brbwarm
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      # industrial-optimization-group/DESDEO @ master, the merge of pull
+      # request 585: RVEA's ideal without a feasible member, evaluation-based
+      # adaptation of its reference vectors, and subscribers that register
+      # themselves.
+      - git+https://github.com/industrial-optimization-group/DESDEO.git@0c16c60f729aba75d2698317df51412db2335603
+      # gialmisi/desdeo-brb @ master, v1.0.1
+      - git+https://github.com/gialmisi/desdeo-brb.git@79e71031fa8b896d5cce8f9eae254e6e9f5e84b0
+      # This repository, so the `brbwarm` entry point the rules call exists.
+      # Relative to the directory holding this file.
+      - ../..

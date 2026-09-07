@@ -61,9 +61,8 @@ uv run ruff check . && uv run mypy
 `uv sync` resolves `desdeo` and `desdeo-brb` from the sibling working copies
 via the `[tool.uv.sources]` entries in `pyproject.toml`. That is convenient
 and deliberately not reproducible: the resolved code is whatever is in those
-working trees. For the runs behind a reported figure, point those entries at
-pinned revisions of both libraries instead, so that the whole environment
-resolves from `pyproject.toml` and `uv.lock` alone.
+working trees. The runs behind a reported figure use the pinned environment
+in `workflow/envs/brbwarm.yaml` instead, through the workflow.
 
 ## Reproducing the paper
 
@@ -82,26 +81,39 @@ uv run brbwarm reference-front --problem mcwb_tapered --overwrite
 **Sweep.** `config/paper.yaml` is the sweep the paper reports: twelve
 problems, NSGA-III, NSGA-II and IBEA at their DESDEO defaults, population
 sizes 105 and 42, 1050 evaluations, twenty seeds, and the arms cold,
-interview and bluffing.
+interview and bluffing. The workflow runs one job per cell, a problem at one
+optimizer and one population size, and then the report:
 
 ```sh
-uv run brbwarm sweep --config config/paper.yaml --out results/paper
+uv run snakemake --snakefile workflow/Snakefile --cores 8              # development environment
+uv run snakemake --snakefile workflow/Snakefile --cores 8 --use-conda  # pinned environment
 ```
 
-One JSON file per optimiser and population size lands in `results/paper`,
-holding per problem, arm and seed the trajectories of every indicator over
+Each cell lands as `results/paper/<optimizer>_p<population>/<problem>.json`,
+holding per arm and seed the trajectories of every indicator over
 generations, the feasible share, the coverage against the cold arm in both
 directions, the head start and the catch-up generation, plus the
-configuration and the library versions that produced them. A subset of
-problems can be run with `--problems a,b`, and the file is updated in place.
+configuration and the library versions that produced it. Results are not
+under version control; the fronts are. A single cell can be run from the
+shell without the workflow:
 
-**Report.**
+```sh
+uv run brbwarm sweep --config config/paper.yaml --out results/paper \
+    --algorithm nsga3 --population 105 --problems rocket
+```
+
+Under `--use-conda` the libraries resolve from the commits pinned in
+`workflow/envs/brbwarm.yaml`; anything reported comes from that
+environment, never from the editable checkouts.
+
+**Report.** The workflow ends with it, and it can be remade from stored
+results at any time:
 
 ```sh
 uv run brbwarm report --results results/paper --out results/paper/report
 ```
 
-writes `tables.md`, the counts of significant wins and losses over problems
+It writes `tables.md`, the counts of significant wins and losses over problems
 per optimiser, population and comparison, with the per-problem signs, and
 one figure per optimiser and population with the median trajectory and
 interquartile band of each arm.
