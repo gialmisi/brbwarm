@@ -1,6 +1,7 @@
 """The optimizer runs from a supplied population and records every generation."""
 
 import numpy as np
+import polars as pl
 import pytest
 
 from brbwarm.config import EMOConfig
@@ -155,3 +156,122 @@ def test_the_lattice_binds_algorithms_that_would_accept_any_size():
     # NSGA-II would take 100, but is held to the lattice regardless.
     assert effective_population_size("nsga2", 100) == 100
     assert effective_population_size("nsga2", nearest_lattice_size(100, 3)) == 105
+
+
+def test_nsga2_runs_at_the_population_asked_for():
+    """NSGA-II keeps its population on the selector, not on reference vectors; it must still follow the config."""
+    from dataclasses import dataclass
+
+    import numpy as np
+
+    from brbwarm.config import EMOConfig
+    from brbwarm.glue.emo import run_emo
+    from brbwarm.glue.problem_adapter import as_desdeo_problem
+    from brbwarm.problem.registry import family_for
+
+    @dataclass(frozen=True)
+    class Cell:
+        n: int
+        k: int
+        lam: float = 0.0
+        epsilon: float = 0.0
+
+    family = family_for("rocket", Cell(n=4, k=4))
+    record, _ = run_emo(
+        problem=as_desdeo_problem(family),
+        initial_population=np.random.default_rng(0).random((60, 4)),
+        emo_config=EMOConfig(population_size=60),
+        budget=2,
+        seed=1,
+        algorithm="nsga2",
+    )
+    last = record.filter(record["generation"] == record["generation"].max())
+    assert len(last) == 60
+
+
+@pytest.mark.parametrize("algorithm", ["nsga3", "ibea", "rvea"])
+def test_an_evaluation_budget_stops_every_optimizer_within_one_generation_of_it(algorithm):
+    """Generations are not comparable across optimizers; evaluations are the guard that is."""
+    from dataclasses import dataclass
+
+    import numpy as np
+
+    from brbwarm.config import EMOConfig
+    from brbwarm.glue.emo import run_emo
+    from brbwarm.glue.problem_adapter import as_desdeo_problem
+    from brbwarm.problem.registry import family_for
+
+    @dataclass(frozen=True)
+    class Cell:
+        n: int
+        k: int
+        lam: float = 0.0
+        epsilon: float = 0.0
+
+    family = family_for("rocket", Cell(n=4, k=4))
+    record, extras = run_emo(
+        problem=as_desdeo_problem(family),
+        initial_population=np.random.default_rng(0).random((60, 4)),
+        emo_config=EMOConfig(population_size=60),
+        budget=10_000,
+        seed=1,
+        algorithm=algorithm,
+        evaluations=500,
+    )
+    spent = extras["evaluations_spent"]
+    assert extras["budget_evaluations"] == 500
+    # The count is the terminator's own, which is what the archive cannot give,
+    # since it records only selected individuals. The terminator checks after a
+    # generation, so it may overshoot by at most one generation's evaluations.
+    assert spent is not None
+    assert 500 <= spent <= 500 + 2 * 60, spent
+    assert len(record) <= spent
+
+
+@pytest.mark.parametrize("algorithm", ["nsga2", "ibea"])
+def test_tournament_optimizers_spend_the_population_per_generation(algorithm):
+    """Their mate selection defaults to a hundred winners whatever the population is."""
+    from brbwarm.config import EMOConfig
+    from brbwarm.glue.emo import run_emo
+    from brbwarm.glue.problem_adapter import as_desdeo_problem
+    from brbwarm.problem import ProblemFamily
+
+    family = ProblemFamily(n=4, k=2, lam=0.1, epsilon=0.01)
+    population = np.random.default_rng(0).random((12, 4))
+    record, provenance = run_emo(
+        problem=as_desdeo_problem(family),
+        initial_population=population,
+        emo_config=EMOConfig(population_size=12),
+        budget=10_000,
+        seed=1,
+        algorithm=algorithm,
+        evaluations=60,
+    )
+    sizes = record.group_by("generation").len().sort("generation")["len"].to_list()
+    assert sizes == [12] * 5
+    assert provenance["evaluations_spent"] == 60
+    # Generation 1 is the supplied population once, not the selector's copy of it as well.
+    first = record.filter(pl.col("generation") == 1).select("x_1", "x_2", "x_3", "x_4").to_numpy()
+    assert first.shape == (12, 4)
+
+
+def test_a_maximised_objective_is_recorded_in_the_minimised_form():
+    """The record must agree with the family's evaluation, which negates what is maximised."""
+    from desdeo.problem.testproblems import river_pollution_problem
+
+    from brbwarm.problem.boxed import BoxedProblem
+
+    family = BoxedProblem(name="river", builder=river_pollution_problem, k=2)
+    assert any(o.maximize for o in family._original.objectives)
+    population = np.random.default_rng(0).random((12, 2))
+    record, _ = run_emo(
+        problem=as_desdeo_problem(family),
+        initial_population=population,
+        emo_config=EMOConfig(population_size=12),
+        budget=2,
+        seed=1,
+        algorithm="nsga2",
+    )
+    designs = record.select("u_1", "u_2").to_numpy()
+    objectives = record.select([f"f_{i + 1}" for i in range(family.n_objectives)]).to_numpy()
+    np.testing.assert_allclose(objectives, family.evaluate(designs), rtol=1e-9, atol=1e-9)

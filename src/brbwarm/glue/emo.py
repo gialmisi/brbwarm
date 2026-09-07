@@ -24,6 +24,8 @@ from brbwarm.glue.population import population_to_frame
 
 if TYPE_CHECKING:
     from desdeo.problem import Problem
+    from desdeo.tools.message import Message
+    from desdeo.tools.patterns import Publisher
 
 DEFAULT_ALGORITHM = "nsga3"
 
@@ -155,6 +157,45 @@ def _options_factory(algorithm: str) -> Callable[[], Any]:
     return factory
 
 
+class _EvaluationTally:
+    """Listen on the run's message bus for the evaluation count.
+
+    The constructor hands back neither the terminator nor the selector, only the
+    publisher they talk through. A subscriber records the terminator's running
+    evaluation count, which the archive cannot give since it keeps only
+    selected individuals.
+    """
+
+    def __init__(self, publisher: "Publisher") -> None:
+        from desdeo.tools.message import TerminatorMessageTopics
+        from desdeo.tools.patterns import Subscriber
+
+        topics = TerminatorMessageTopics
+        owner = self
+
+        class Listener(Subscriber):
+            @property
+            def interested_topics(self) -> list[Any]:
+                return [topics.EVALUATION]
+
+            @property
+            def provided_topics(self) -> dict[int, list[Any]]:
+                # One entry per verbosity level: the subscriber base class
+                # registers what it provides at its own level on creation.
+                return {0: [], 1: [], 2: []}
+
+            def update(self, message: "Message") -> None:
+                if message.topic == topics.EVALUATION:
+                    owner.value = int(message.value)
+
+            def state(self) -> list[Any]:
+                return []
+
+        self.value = 0
+        # Subscribed on creation by the base class, to the topics it names.
+        self._listener = Listener(publisher=publisher, verbosity=0)
+
+
 def run_emo(
     problem: "Problem",
     initial_population: np.ndarray,
@@ -162,6 +203,7 @@ def run_emo(
     budget: int,
     seed: int,
     algorithm: str = DEFAULT_ALGORITHM,
+    evaluations: int | None = None,
 ) -> tuple[pl.DataFrame, dict[str, Any]]:
     """Run the optimizer and return its run record and provenance.
 
@@ -172,6 +214,11 @@ def run_emo(
         budget: Budget horizon, in generations.
         seed: Seed for the run.
         algorithm: Which optimizer to run.
+        evaluations: If given, stop by evaluations spent rather than by
+            generations. Optimizers spend different numbers of evaluations
+            per generation, RVEA far fewer and IBEA slightly more than
+            NSGA-III at the same population, so a generation budget is not
+            comparable across them and an evaluation budget is.
 
     Returns:
         A pair of the per-generation run record: decision vectors, objective
@@ -190,12 +237,36 @@ def run_emo(
     options = _options_factory(algorithm or DEFAULT_ALGORITHM)()
     template = options.template
     template.seed = seed
-    template.termination.max_generations = budget
+    if evaluations is not None:
+        if evaluations <= 0:
+            raise ValueError(f"evaluations must be positive, got {evaluations}.")
+        from desdeo.emo.options.termination import MaxEvaluationsTerminatorOptions
+
+        # A plain evaluations terminator. DESDEO's composite terminator resets
+        # its children's notifications and the inner evaluation count never
+        # updates, so combining this with a generation cap is not an option;
+        # RVEA, whose penalty schedule needs max_generations, cannot take an
+        # evaluation budget through this path.
+        template.termination = MaxEvaluationsTerminatorOptions(max_evaluations=evaluations)
+    else:
+        template.termination.max_generations = budget
 
     vector_options = getattr(template.selection, "reference_vector_options", None)
     if vector_options is not None:
         vector_options.number_of_vectors = emo_config.population_size
         vector_options.lattice_resolution = None
+    # Selectors without reference vectors, NSGA-II among them, carry the
+    # population as a plain size on the selector. Left unset it stays at the
+    # template's default of 100 whatever was asked for.
+    if hasattr(template.selection, "population_size"):
+        template.selection.population_size = emo_config.population_size
+    # Tournament mate selection decides how many parents, and so how many
+    # offspring, a generation produces. Its default of 100 winners is
+    # independent of the population, so at any other size the run would spend
+    # a hundred evaluations a generation whatever was asked for.
+    mate_selection = getattr(template, "mate_selection", None)
+    if mate_selection is not None and hasattr(mate_selection, "winner_size"):
+        mate_selection.winner_size = emo_config.population_size
 
     symbols = [variable.symbol for variable in problem.variables]
     if len(symbols) != initial_population.shape[1]:
@@ -207,14 +278,33 @@ def run_emo(
         solutions=population_to_frame(initial_population, symbols), outputs=pl.DataFrame()
     )
 
+    if evaluations is not None:
+        strategy = getattr(template.selection, "parameter_adaptation_strategy", None)
+        if strategy is not None:
+            # RVEA's penalty and adaptation read either generation or evaluation
+            # messages, chosen by this strategy; the default is generation based
+            # and an evaluations terminator sends no generation messages.
+            from desdeo.emo.operators.selection import ParameterAdaptationStrategy
+
+            template.selection.parameter_adaptation_strategy = (
+                ParameterAdaptationStrategy.FUNCTION_EVALUATION_BASED
+            )
     run, extras = emo_constructor(options, problem)
+    tally = _EvaluationTally(extras.publisher) if evaluations is not None else None
     run()
+    spent = tally.value if tally is not None else None
 
     if extras.archive is None or extras.archive.selections is None:
         raise ValueError("The run produced no archived selections; cannot build a run record.")
 
     selections = extras.archive.selections
     initial = _evaluate_initial(problem, initial_population, symbols, selections.columns)
+    # Some selectors, NSGA-II and IBEA among them, pass the initial population
+    # through as their first selection, and the archive files it under
+    # generation 1, the label the initial block already carries. Kept, that
+    # generation would hold the same population twice, and the generation
+    # count would differ between optimizers at one evaluation budget.
+    selections = selections.filter(pl.col("generation").cast(pl.Int64) > 1)
     # The archive types `generation` narrower than the literal we attach, so
     # settle on one width before stacking the two blocks.
     record = pl.concat([initial, selections.select(initial.columns)], how="vertical").with_columns(
@@ -227,6 +317,8 @@ def run_emo(
         "template": template.name,
         "population_size": int(initial_population.shape[0]),
         "budget_generations": budget,
+        "budget_evaluations": evaluations,
+        "evaluations_spent": int(spent) if spent is not None else None,
         "generations_recorded": int(record["generation"].n_unique()),
         "selection": type(template.selection).__name__,
         "crossover": type(template.crossover).__name__,
@@ -251,11 +343,26 @@ def _canonical_objectives(problem: "Problem", record: pl.DataFrame) -> pl.DataFr
         The record with objectives renamed by position. Columns that already
         carry the canonical name are left alone.
     """
+    # DESDEO evaluates every objective twice: under its own symbol as stated,
+    # and under ``<symbol>_min`` in the form the optimizer minimises, which
+    # is the negation for an objective to be maximised. The record keeps the
+    # minimised form, so that it agrees with the family's own evaluation and
+    # a stored front, both of which minimise every objective.
     renames = {}
+    stated: list[str] = []
     for index, objective in enumerate(problem.objectives):
         canonical = f"f_{index + 1}"
-        if objective.symbol != canonical and objective.symbol in record.columns:
-            renames[objective.symbol] = canonical
+        source = f"{objective.symbol}_min"
+        if source in record.columns:
+            # The objective as stated is a second copy under its own name;
+            # dropped so that nothing downstream can read it by mistake.
+            if objective.symbol != canonical and objective.symbol in record.columns:
+                stated.append(objective.symbol)
+        else:
+            source = objective.symbol
+        if source != canonical and source in record.columns:
+            renames[source] = canonical
+    record = record.drop(stated)
     if not renames:
         return record
     # A problem could name one objective f_2 and another something else, so
