@@ -118,6 +118,19 @@ per optimiser, population and comparison, with the per-problem signs, and
 one figure per optimiser and population with the median trajectory and
 interquartile band of each arm.
 
+**Explanation.** One cell can be read back to the engineer through their own
+rule base: where the good designs are, which stated effects hold among
+them, what the rule base expected of chosen designs, and one final design
+against the seed the engineer's knowledge would have built, with the
+bluffer's reading beside it.
+
+```sh
+uv run brbwarm explain --config config/paper.yaml --problem mcwb_tbeam --seed 1 \
+    --variables "weld height,weld length,beam height,beam thickness" \
+    --outputs cost,deflection --variable-scale 1000 --variable-unit mm \
+    --out results/paper/explain_tbeam.md
+```
+
 ## The interview
 
 The questions, and what each yields, are listed in the docstring of

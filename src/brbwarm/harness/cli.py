@@ -9,6 +9,8 @@ in part and its report regenerated from the stored results:
   file per cell; a workflow runs the cells as separate jobs.
 * ``report`` turns the result files into a table of wins and losses and one
   figure per optimizer and population.
+* ``explain`` reruns one cell for the interview arm and reads its final
+  population back to the engineer through their own rule base.
 """
 
 import argparse
@@ -125,6 +127,48 @@ def report(args: argparse.Namespace) -> int:
     return 0
 
 
+def explain(args: argparse.Namespace) -> int:
+    """Rerun one cell and write the engineer's reading of its final population.
+
+    Args:
+        args: The configuration, the problem, the seed, and how to name and
+            scale the variables for display.
+
+    Returns:
+        A process exit status.
+    """
+    from brbwarm.explain import explain as read_back
+    from brbwarm.explain import render
+
+    config = SweepConfig.from_yaml(args.config)
+    target = problem(args.problem)
+    settings = {
+        "algorithm": args.algorithm,
+        "population": args.population,
+        "evaluations": config.evaluations,
+        "engineer": config.engineer,
+        "population_seed_offset": config.population_seed_offset,
+        "run_seed_offset": config.run_seed_offset,
+        "base_seed": config.base_seed,
+    }
+    honest = read_back(target, args.seed, **settings)
+    bluffer = read_back(target, args.seed, bluffing=True, **settings)
+    text = render(
+        honest,
+        bluffer,
+        target,
+        variables=args.variables.split(",") if args.variables else None,
+        outputs=args.outputs.split(",") if args.outputs else None,
+        variable_scale=args.variable_scale,
+        variable_unit=args.variable_unit,
+    )
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    print(out)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Return the top-level argument parser.
 
@@ -176,6 +220,29 @@ def build_parser() -> argparse.ArgumentParser:
         "--against", default="cold", help="The arm every other is compared to."
     )
     report_parser.set_defaults(handler=report)
+
+    explain_parser = subparsers.add_parser(
+        "explain", help="Read one cell's final population back to the engineer."
+    )
+    explain_parser.add_argument("--config", required=True, type=Path, help="The sweep's settings.")
+    explain_parser.add_argument("--problem", required=True, choices=available_problems())
+    explain_parser.add_argument("--seed", required=True, type=int, help="The repetition seed.")
+    explain_parser.add_argument("--out", required=True, type=Path, help="Markdown file to write.")
+    explain_parser.add_argument("--algorithm", default="nsga3")
+    explain_parser.add_argument("--population", type=int, default=105)
+    explain_parser.add_argument(
+        "--variables", default=None, help="Comma-separated names for the variables, in order."
+    )
+    explain_parser.add_argument(
+        "--outputs", default=None, help="Comma-separated names for the objectives, in order."
+    )
+    explain_parser.add_argument(
+        "--variable-scale", type=float, default=1.0, help="Factor applied to variables for display."
+    )
+    explain_parser.add_argument(
+        "--variable-unit", default="", help="Unit label after scaled variables."
+    )
+    explain_parser.set_defaults(handler=explain)
     return parser
 
 

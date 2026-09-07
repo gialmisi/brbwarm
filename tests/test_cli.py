@@ -93,3 +93,30 @@ def test_an_existing_front_is_not_overwritten_by_accident(tmp_path):
     )
     with pytest.raises(ValueError, match="already exists"):
         main(["reference-front", "--problem", "truss", "--directory", str(tmp_path)])
+
+
+def test_explain_writes_the_engineers_reading_of_one_cell(config_path, tmp_path):
+    out = tmp_path / "explain.md"
+    assert (
+        main(
+            [
+                "explain",
+                "--config",
+                str(config_path),
+                "--problem",
+                "truss",
+                "--seed",
+                "1",
+                "--out",
+                str(out),
+                "--algorithm",
+                "nsga2",
+                "--population",
+                "10",
+            ]
+        )
+        == 0
+    )
+    text = out.read_text(encoding="utf-8")
+    assert "## Which stated effects hold among the good designs" in text
+    assert "Bluffer" in text
