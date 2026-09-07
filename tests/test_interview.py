@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from brbwarm.prior import derived_directions, structure_population
+from brbwarm.prior import local_directions, warm_start
 from brbwarm.prior.interview import (
     FREQUENCY,
     InterviewEngineer,
@@ -141,22 +141,12 @@ def test_predicted_failure_orders_designs_correctly(engineer):
     assert stop(doomed)[0] > 0.0
 
 
-def test_calibration_matches_the_stated_failure_rate(engineer):
-    rule_base = InterviewRuleBase(engineer)
-    threshold = rule_base.calibrated_threshold(engineer, seed=3, raw_share=1.0)
-    probe = np.random.default_rng(3).random((2000, 3))
-    predicted = rule_base.predict(probe)[0][:, -1]
-    rate = engineer.failures / engineer.attempts
-    assert 0.0 <= threshold <= 1.0
-    assert (predicted > threshold).mean() == pytest.approx(rate, abs=0.05)
-
-
 def test_the_rule_base_yields_directions_and_a_walk(engineer):
     rule_base = InterviewRuleBase(engineer)
-    sign, pull = derived_directions(rule_base, seed=0)
+    sign, pull = local_directions(rule_base, np.full(3, 0.5))
     assert sign[0, 0] > 0 and sign[1, 1] < 0
     assert sign[0, -1] > 0
-    people = structure_population(sign, pull, rule_base.stop(), 12, seed=0)
+    people = warm_start(rule_base, 12, seed=0)
     assert people.shape == (12, 3)
     assert np.all(people >= 0) and np.all(people <= 1)
 
@@ -197,7 +187,7 @@ def test_a_stated_direction_survives_a_flat_ballpark():
     who = InterviewEngineer(x, y, budget=0, ballpark="levels")
     assert who.sign[0, 0] > 0
     assert len({int(b) for b in who.ballpark[0, :, 0] if b >= 0}) == 1
-    sign, _ = derived_directions(InterviewRuleBase(who), seed=0)
+    sign, _ = local_directions(InterviewRuleBase(who), np.full(2, 0.5))
     assert sign[0, 0] > 0
 
 

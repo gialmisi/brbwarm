@@ -61,8 +61,7 @@ from itertools import combinations
 
 import numpy as np
 
-from brbwarm.prior.directional import _evidential, _memberships
-from brbwarm.prior.engineer import spearman_columns
+from brbwarm.prior.combine import evidential, memberships, spearman_columns
 
 # The three words of every vocabulary, on the unit interval.
 LEVELS = np.array([0.0, 0.5, 1.0])
@@ -476,7 +475,7 @@ class InterviewRuleBase:
     def activations(self, designs: np.ndarray) -> np.ndarray:
         """Return each rule's normalised activation on each design."""
         designs = np.atleast_2d(np.asarray(designs, dtype=float))
-        member = [_memberships(designs[:, i], LEVELS, self.spread) for i in range(self.n_variables)]
+        member = [memberships(designs[:, i], LEVELS, self.spread) for i in range(self.n_variables)]
         weights = np.ones((len(designs), self.n_rules))
         for r, antecedent in enumerate(self.antecedents):
             for i, level in antecedent.items():
@@ -506,7 +505,7 @@ class InterviewRuleBase:
         weights = self.activations(designs)
         inside = self.coverage(designs)[:, None]
         for o in range(self.n_outputs):
-            out[:, o, :] = _evidential(weights, self.beliefs[:, o, :]) * inside
+            out[:, o, :] = evidential(weights, self.beliefs[:, o, :]) * inside
         return out
 
     def predict(self, designs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -524,22 +523,6 @@ class InterviewRuleBase:
             return np.maximum(self.predict(designs)[0][:, -1] - threshold, 0.0)
 
         return predicted_violation
-
-    def calibrated_threshold(
-        self, engineer: InterviewEngineer, seed: int, *, raw_share: float = 0.3, probes: int = 2000
-    ) -> float:
-        """Return the stop threshold at which the predicted failure rate matches the stated one.
-
-        Every failure in the engineer's history came from raw attempts, which
-        were *raw_share* of it, so the rate of failure over the whole space is
-        about ``failures / (raw_share * attempts)``. The threshold is the
-        quantile of the predicted failure on unevaluated random designs that
-        reproduces that rate.
-        """
-        rate = min(engineer.failures / max(raw_share * engineer.attempts, 1.0), 0.99)
-        probe = np.random.default_rng(seed).random((probes, self.n_variables))
-        predicted = self.predict(probe)[0][:, -1]
-        return float(np.quantile(predicted, 1.0 - rate))
 
     def sentences(self) -> list[str]:
         """Return every rule as a sentence."""

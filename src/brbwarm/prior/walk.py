@@ -1,33 +1,77 @@
 """Seed a population by walking the directions the rule base holds.
 
 Structural knowledge is a direction to walk, not a filter to apply. From a
-random start, move against the violation direction until feasible, then along
-a random weighting of the objectives' directions until the boundary is
-reached. Where to stop is decided by a feasibility test that may be the true
-constraint function or the rule base's own prediction; the second costs no
-evaluations before the search begins.
+random start, move against the predicted violation until the rule base
+expects a feasible design, then along a weighting of the objectives'
+directions until the predicted boundary is reached. Where to stop is decided
+by a feasibility test that is the rule base's own prediction unless a true
+constraint function is given, so no evaluation is spent before the search
+begins.
 
-Directions are read from the rule base either once for the whole box, or
-afresh at every point a walk sets out from, so that a rule about one corner
-steers the walks that pass through it.
+Directions are read from the rule base afresh at every point a walk sets out
+from, by finite differences of its own predictions, so a rule about one
+corner steers the walks that pass through it. The weightings are spread
+evenly over the trade-offs, so the population prefers none of them.
 """
 
 from collections.abc import Callable
 from itertools import combinations
+from typing import Protocol
 
 import numpy as np
-
-from brbwarm.prior.directional import RuleBase, derived_directions, local_directions
 
 Feasibility = Callable[[np.ndarray], np.ndarray]
 Directions = Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]]
 
-# How the walk reads its directions: once over the box, or at every start.
-READERS = ("global", "local")
+# How the walk weighs the objectives' directions against each other: a fixed
+# spread over the simplex of trade-offs, or a fresh random draw per member.
+WEIGHTS = ("lattice", "random")
 
-# How the walk weighs the objectives' directions against each other: a fresh
-# random draw per member, or a fixed spread over the simplex of trade-offs.
-WEIGHTS = ("random", "lattice")
+
+class RuleBase(Protocol):
+    """What the walk needs of a rule base: a shape, a prediction, and a stop."""
+
+    n_variables: int
+    n_outputs: int
+
+    def predict(self, designs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Return the expected position of each output and the ignorance about it."""
+        ...
+
+    def stop(self, threshold: float = 0.5) -> Feasibility:
+        """Return a feasibility test read off the predicted violation."""
+        ...
+
+
+def local_directions(
+    rule_base: RuleBase, design: np.ndarray, *, delta: float = 0.15
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return which way each variable pushes each output around one design.
+
+    Finite differences of the rule base's own predictions, one variable at a
+    time, taken at the design rather than averaged over the box. Nothing here
+    reads anything but the rule base.
+
+    Args:
+        rule_base: The rule base to differentiate.
+        design: Where to read, shape ``(n_variables,)`` on the unit cube.
+        delta: Half-width of the difference per variable, clipped to the cube.
+
+    Returns:
+        Sign and pull, each of shape ``(n_variables, n_outputs)``: the
+        direction of each effect, and each variable's share of an output's
+        movement.
+    """
+    design = np.asarray(design, dtype=float)
+    n = rule_base.n_variables
+    lower, upper = np.tile(design, (n, 1)), np.tile(design, (n, 1))
+    lower[np.arange(n), np.arange(n)] = np.clip(design - delta, 0.0, 1.0)
+    upper[np.arange(n), np.arange(n)] = np.clip(design + delta, 0.0, 1.0)
+    change = rule_base.predict(upper)[0] - rule_base.predict(lower)[0]
+    sign = np.sign(np.where(np.abs(change) > 1e-6, change, 0.0))
+    magnitude = np.abs(change)
+    totals = magnitude.sum(axis=0, keepdims=True)
+    return sign, np.divide(magnitude, totals, out=np.zeros_like(magnitude), where=totals > 0)
 
 
 def simplex_lattice(n_objectives: int, count: int) -> np.ndarray:
@@ -44,6 +88,9 @@ def simplex_lattice(n_objectives: int, count: int) -> np.ndarray:
 
     Returns:
         Array of shape ``(count, n_objectives)`` with rows summing to one.
+
+    Raises:
+        ValueError: If there is no objective or no weighting to return.
     """
     if n_objectives < 1 or count < 1:
         raise ValueError("simplex_lattice needs at least one objective and one weighting.")
@@ -174,97 +221,44 @@ def walk_population(
     return np.array(people) if people else np.empty((0, n))
 
 
-def structure_population(
-    sign: np.ndarray,
-    pull: np.ndarray,
-    feasibility: Feasibility,
-    count: int,
-    seed: int,
-    *,
-    steps: int = 120,
-    attempts: int = 12,
-    tolerance: float = 1e-9,
-    weights: np.ndarray | None = None,
-) -> np.ndarray:
-    """Return *count* designs walked to the boundary along one fixed direction table.
-
-    Args:
-        sign: Direction per variable and output; the last output is violation.
-        pull: Share of each output's movement per variable.
-        feasibility: Zero where feasible, positive where not.
-        count: Population size.
-        seed: Seed for starts and weightings.
-        steps: Points evaluated along each line.
-        attempts: Starts tried per individual before giving up.
-        tolerance: Violation below which a design counts as feasible.
-        weights: Optional weightings over the objectives, as for `walk_population`.
-
-    Returns:
-        Array of shape ``(n_found, n)``, padded by repetition up to *count*
-        when some starts failed, or empty if none succeeded.
-    """
-    sign = np.asarray(sign, dtype=float)
-    pull = np.asarray(pull, dtype=float)
-    return walk_population(
-        lambda _: (sign, pull),
-        sign.shape[0],
-        feasibility,
-        count,
-        seed,
-        steps=steps,
-        attempts=attempts,
-        tolerance=tolerance,
-        weights=weights,
-    )
-
-
 def warm_start(
     rule_base: RuleBase,
     count: int,
     seed: int,
     *,
     feasibility: Feasibility | None = None,
-    reader: str = "local",
     delta: float = 0.15,
     weights: str = "lattice",
     steps: int = 120,
 ) -> np.ndarray:
     """Return an initial population read off the rule base.
 
-    Direction comes from differentiating the rule base's own predictions,
-    either once over the whole box or around each point a walk sets out from.
-    Feasibility comes from its predicted violation unless a true constraint
-    function is given, in which case the walk spends evaluations and the
-    caller should count them.
+    Direction comes from differentiating the rule base's own predictions
+    around each point a walk sets out from. Feasibility comes from its
+    predicted violation unless a true constraint function is given, in which
+    case the walk spends evaluations and the caller should count them.
 
     Args:
         rule_base: The engineer's knowledge, as rules.
         count: Population size.
-        seed: Seed for the derivation and the walk.
+        seed: Seed for the walk.
         feasibility: Optional true constraint function, zero where feasible.
-        reader: ``"global"`` reads one direction table for the box;
-            ``"local"`` reads one at every start and seat.
         delta: Half-width of the local reading, per variable.
         weights: ``"lattice"`` spreads the members evenly over every
-            trade-off; ``"random"`` draws a weighting per member instead,
-            which is the ablation saying what the even spread is worth.
+            trade-off; ``"random"`` draws a weighting per member instead.
         steps: Points evaluated along each line.
 
     Returns:
-        Array of shape ``(count, n)`` on the unit cube.
+        Array of shape ``(count, n)`` on the unit cube, or fewer rows when
+        no walk found a seat, or none when none did.
 
     Raises:
-        ValueError: If *reader* or *weights* is not a known option.
+        ValueError: If *weights* is not a known option.
     """
-    if reader not in READERS:
-        raise ValueError(f"reader must be one of {READERS}, got {reader!r}.")
     if weights not in WEIGHTS:
         raise ValueError(f"weights must be one of {WEIGHTS}, got {weights!r}.")
     test = feasibility if feasibility is not None else rule_base.stop()
     schedule = simplex_lattice(rule_base.n_outputs - 1, count) if weights == "lattice" else None
-    if reader == "global":
-        sign, pull = derived_directions(rule_base, seed)
-        return structure_population(sign, pull, test, count, seed, steps=steps, weights=schedule)
     return walk_population(
         lambda design: local_directions(rule_base, design, delta=delta),
         rule_base.n_variables,

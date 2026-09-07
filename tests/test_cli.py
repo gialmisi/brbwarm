@@ -175,7 +175,7 @@ def test_an_unknown_arm_is_rejected(config_path, tmp_path):
         main(["initial-population", *_cell_args(config_path, tmp_path / "x.npz", arm="sideways")])
 
 
-@pytest.mark.parametrize("arm", ["directional", "interview", "bluffing"])
+@pytest.mark.parametrize("arm", ["interview", "bluffing"])
 def test_warm_arms_walk_a_population_off_a_rule_base(config_path, tmp_path, arm):
     _real_config(config_path)
     out = tmp_path / "initial_population.npz"
@@ -195,9 +195,7 @@ def test_warm_arms_walk_a_population_off_a_rule_base(config_path, tmp_path, arm)
 def test_a_warm_arm_needs_a_problem_with_constraints(config_path, tmp_path):
     _real_config(config_path)
     with pytest.raises(ValueError, match="needs a problem with constraints"):
-        main(
-            ["initial-population", *_cell_args(config_path, tmp_path / "x.npz", arm="directional")]
-        )
+        main(["initial-population", *_cell_args(config_path, tmp_path / "x.npz", arm="interview")])
 
 
 def test_what_the_rule_base_held_reaches_the_metrics(config_path, tmp_path):

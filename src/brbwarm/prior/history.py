@@ -1,11 +1,11 @@
-"""Design histories an engineer could actually have.
+"""The design history an engineer could actually have.
 
-The directional prior is built from what a person learned by building things,
-never from the Pareto front. These generators stand in for that past. One is a
-spread of feasible designs, the better half of what was tried. The other is the
-narrow history of iterating on an existing product. Both are drawn without any
-reference to the optimum, so an engineer simulated from them describes the
-problem from experience rather than from the answer.
+The engineer's answers are built from what a person learned by building
+things, never from the Pareto front. This generator stands in for that past:
+a spread of feasible designs, the better half of what was tried, and some raw
+attempts that broke a constraint. It is drawn without any reference to the
+optimum, so an engineer simulated from it describes the problem from
+experience rather than from the answer.
 """
 
 import numpy as np
@@ -77,52 +77,3 @@ def design_history(
     merit = objectives @ weights
     best = np.argsort(merit)[: max(int(len(tried) * keep_share), 2)]
     return np.vstack([tried[best][:count], raw])
-
-
-def clustered_history(
-    family: BoxedProblem,
-    anchor: np.ndarray,
-    spread: float,
-    count: int,
-    seed: int,
-    *,
-    failed_share: float = 0.3,
-    tries: int = 200,
-) -> np.ndarray:
-    """Return iterations around one existing design, with the ones that failed.
-
-    Real design histories cluster: a team changes an existing product a little
-    at a time. Perturbing one anchor gives that kind of past. A *failed_share*
-    of what is returned is iterations that broke a constraint, because a
-    history with no failures makes violation a constant nobody can read a
-    direction from, and a team remembers what broke as well as what worked.
-
-    Args:
-        family: The problem, on the unit cube.
-        anchor: The existing design, shape ``(n,)``.
-        spread: Standard deviation of the perturbation, per variable.
-        count: How many designs to return at most.
-        seed: Seed for the perturbations.
-        failed_share: Share of the history that is failed iterations.
-        tries: Cap on perturbation rounds.
-
-    Returns:
-        Array of shape ``(n_designs, n)``, feasible iterations first, possibly
-        fewer than *count* when the neighbourhood does not supply enough.
-    """
-    generator = np.random.default_rng(seed)
-    anchor = np.asarray(anchor, dtype=float)
-    want_failed = int(round(count * failed_share))
-    want_ok = count - want_failed
-    ok: list[np.ndarray] = []
-    failed: list[np.ndarray] = []
-    for _ in range(tries):
-        if sum(len(k) for k in ok) >= want_ok and sum(len(k) for k in failed) >= want_failed:
-            break
-        x = np.clip(anchor + generator.normal(0.0, spread, (count, family.n)), 0.0, 1.0)
-        broken = np.asarray(family.violations(x)) > 0.0
-        ok.append(x[~broken])
-        failed.append(x[broken])
-    good = (np.vstack(ok) if ok else np.empty((0, family.n)))[:want_ok]
-    bad = (np.vstack(failed) if failed else np.empty((0, family.n)))[:want_failed]
-    return np.vstack([good, bad])

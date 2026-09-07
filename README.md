@@ -155,7 +155,6 @@ Every arm differs from the others only in its initial population, built by
 | Arm | Initial population |
 |---|---|
 | `cold` | A Latin hypercube over the unit cube. |
-| `directional` | A simulated engineer reads which way each variable pushes each output off their own design history; those directions become a belief rule base, and the population is walked off the rule base's predictions to where it expects the constraint boundary. |
 | `interview` | The engineer answers a structured interview about past attempts, in words, bands and counts; the rule base is built from the answers alone and walked the same way. |
 | `bluffing` | The same interview answered at random: as many statements, in the same places, about nothing. The control for the form of the knowledge. |
 

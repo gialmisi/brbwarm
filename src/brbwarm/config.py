@@ -203,9 +203,7 @@ class EngineerConfig(BaseModel):
         worst: How many of their worst designs the engineer names.
         ballpark: Whether the ballpark question asks one band per output
             (``centre``) or one per variable and level (``levels``).
-        reader: Whether the walk reads directions once over the box
-            (``global``) or afresh where each walk stands (``local``).
-        delta: Half-width of a local reading, per variable.
+        delta: Half-width of the walk's local reading of directions, per variable.
         weights: Whether the walk spreads the members over a lattice of
             trade-offs (``lattice``) or weighs the objectives at random per
             member (``random``).
@@ -215,7 +213,6 @@ class EngineerConfig(BaseModel):
     surprises: int = Field(default=5, ge=0)
     worst: int = Field(default=0, ge=0)
     ballpark: Literal["centre", "levels"] = "centre"
-    reader: Literal["global", "local"] = "local"
     delta: float = Field(default=0.15, gt=0.0, le=1.0)
     weights: Literal["lattice", "random"] = "lattice"
 
