@@ -10,7 +10,7 @@ algorithms: [nsga3]
 
 arms:
   - cold
-  - warm
+  - interview
 
 seeds:
   - 1

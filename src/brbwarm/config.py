@@ -194,6 +194,32 @@ class EMOConfig(BaseModel):
     a factor there rather than a setting."""
 
 
+class EngineerConfig(BaseModel):
+    """How the simulated engineer is made and interviewed, identical across the warm arms.
+
+    Attributes:
+        history: How many past attempts the engineer remembers.
+        surprises: How many two-condition statements the interview asks for at most.
+        worst: How many of their worst designs the engineer names.
+        ballpark: Whether the ballpark question asks one band per output
+            (``centre``) or one per variable and level (``levels``).
+        reader: Whether the walk reads directions once over the box
+            (``global``) or afresh where each walk stands (``local``).
+        delta: Half-width of a local reading, per variable.
+        weights: Whether the walk spreads the members over a lattice of
+            trade-offs (``lattice``) or weighs the objectives at random per
+            member (``random``).
+    """
+
+    history: int = Field(default=100, gt=0)
+    surprises: int = Field(default=5, ge=0)
+    worst: int = Field(default=0, ge=0)
+    ballpark: Literal["centre", "levels"] = "centre"
+    reader: Literal["global", "local"] = "local"
+    delta: float = Field(default=0.15, gt=0.0, le=1.0)
+    weights: Literal["lattice", "random"] = "lattice"
+
+
 class ExperimentConfig(BaseModel):
     """Top-level configuration: the arms, the factor grid, the seeds, the EMO."""
 
@@ -224,6 +250,8 @@ class ExperimentConfig(BaseModel):
     """
 
     emo: EMOConfig = Field(default_factory=EMOConfig)
+    engineer: EngineerConfig = Field(default_factory=EngineerConfig)
+    """The simulated engineer behind every warm arm."""
     reference_front_points: int = Field(default=500, gt=0)
     """How many points to place along the analytic front when using it as the
     IGD reference set."""

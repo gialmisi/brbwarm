@@ -23,7 +23,7 @@ results_dir: results/sweep_rules7
 problems: [needle, dtlz1, dtlz2, crashworthiness, rocket]
 algorithms: [nsga2, nsga3, rvea]
 
-arms: [cold, informed, clueless]
+arms: [cold, directional, bluffing]
 
 seeds: [1, 2, 3, 4, 5]
 

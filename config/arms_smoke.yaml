@@ -14,7 +14,7 @@ results_dir: results/arms
 problems: [needle]
 algorithms: [nsga3]
 
-arms: [cold, warm, oracle, wrong, uninformative]
+arms: [cold, directional, interview, bluffing]
 seeds: [1, 2, 3, 4, 5, 6, 7, 8]
 base_seed: 0
 reference_front_points: 500

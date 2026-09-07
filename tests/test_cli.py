@@ -11,7 +11,7 @@ from brbwarm.harness.artifacts import load_initial_population
 from brbwarm.harness.cli import main
 
 CONFIG = {
-    "arms": ["cold", "informed"],
+    "arms": ["cold", "interview"],
     "seeds": [1, 2],
     "base_seed": 0,
     "factors": {
@@ -28,8 +28,11 @@ CONFIG = {
     "problems": ["needle"],
     "algorithms": ["nsga3"],
     "emo": {"engine": "placeholder", "population_size": 6},
+    "engineer": {"history": 40, "surprises": 2},
 }
 CELL = "n-4_k-2_lam-0.1_epsilon-0.01_quality-1.0_regions-1_addressed-2_population-21_budget-3"
+# The two bar truss brings its own three variables.
+TRUSS_CELL = CELL.replace("n-4", "n-3")
 
 
 @pytest.fixture
@@ -39,18 +42,19 @@ def config_path(tmp_path):
     return path
 
 
-def _cell_args(config_path, out, arm="cold", seed=1):
+def _cell_args(config_path, out, arm="cold", seed=1, problem="needle"):
+    cell = TRUSS_CELL if problem == "truss" else CELL
     return [
         "--config",
         str(config_path),
         "--problem",
-        "needle",
+        problem,
         "--algorithm",
         "nsga3",
         "--arm",
         arm,
         "--cell",
-        CELL,
+        cell,
         "--seed",
         str(seed),
         "--out",
@@ -58,18 +62,20 @@ def _cell_args(config_path, out, arm="cold", seed=1):
     ]
 
 
-def _run_cell(config_path, directory, arm="cold", seed=1):
+def _run_cell(config_path, directory, arm="cold", seed=1, problem="needle"):
     """Drive one cell through all three stages and return its artifact paths."""
     population = directory / "initial_population.npz"
     record = directory / "run_record.parquet"
     provenance = directory / "run_provenance.json"
     metrics = directory / "metrics.json"
-    assert main(["initial-population", *_cell_args(config_path, population, arm, seed)]) == 0
+    assert (
+        main(["initial-population", *_cell_args(config_path, population, arm, seed, problem)]) == 0
+    )
     assert (
         main(
             [
                 "run",
-                *_cell_args(config_path, record, arm, seed),
+                *_cell_args(config_path, record, arm, seed, problem),
                 "--initial-population",
                 str(population),
                 "--provenance",
@@ -82,7 +88,7 @@ def _run_cell(config_path, directory, arm="cold", seed=1):
         main(
             [
                 "metrics",
-                *_cell_args(config_path, metrics, arm, seed),
+                *_cell_args(config_path, metrics, arm, seed, problem),
                 "--run-record",
                 str(record),
                 "--provenance",
@@ -119,7 +125,7 @@ def test_a_cell_is_reproducible_in_isolation(config_path, tmp_path):
     )
 
 
-@pytest.mark.parametrize(("arm", "seed"), [("informed", 1), ("cold", 2)])
+@pytest.mark.parametrize(("arm", "seed"), [("interview", 1), ("cold", 2)])
 def test_arms_and_seeds_get_distinct_populations(config_path, tmp_path, arm, seed):
     baseline = load_initial_population(_run_cell(config_path, tmp_path / "base")[0])[0]
     other = load_initial_population(_run_cell(config_path, tmp_path / "other", arm, seed)[0])[0]
@@ -128,11 +134,11 @@ def test_arms_and_seeds_get_distinct_populations(config_path, tmp_path, arm, see
 
 def test_a_population_built_for_another_arm_is_refused(config_path, tmp_path):
     population = _run_cell(config_path, tmp_path)[0]
-    with pytest.raises(ValueError, match="built for arm 'cold', not 'informed'"):
+    with pytest.raises(ValueError, match="built for arm 'cold', not 'interview'"):
         main(
             [
                 "run",
-                *_cell_args(config_path, tmp_path / "x.parquet", arm="informed"),
+                *_cell_args(config_path, tmp_path / "x.parquet", arm="interview"),
                 "--initial-population",
                 str(population),
                 "--provenance",
@@ -144,7 +150,7 @@ def test_a_population_built_for_another_arm_is_refused(config_path, tmp_path):
 def test_summarise_collects_every_cell(config_path, tmp_path):
     paths = [
         _run_cell(config_path, tmp_path / f"{arm}-{seed}", arm, seed)[2]
-        for arm in ("cold", "informed")
+        for arm in ("cold", "interview")
         for seed in (1, 2)
     ]
     out = tmp_path / "summary.parquet"
@@ -152,7 +158,7 @@ def test_summarise_collects_every_cell(config_path, tmp_path):
 
     summary = pl.read_parquet(out)
     assert summary.height == 4
-    assert summary["arm"].to_list() == ["cold", "cold", "informed", "informed"]
+    assert summary["arm"].to_list() == ["cold", "cold", "interview", "interview"]
 
 
 def _real_config(path):
@@ -169,28 +175,40 @@ def test_an_unknown_arm_is_rejected(config_path, tmp_path):
         main(["initial-population", *_cell_args(config_path, tmp_path / "x.npz", arm="sideways")])
 
 
-@pytest.mark.parametrize("arm", ["informed", "clueless"])
-def test_prior_arms_build_a_population_from_a_rule_set(config_path, tmp_path, arm):
+@pytest.mark.parametrize("arm", ["directional", "interview", "bluffing"])
+def test_warm_arms_walk_a_population_off_a_rule_base(config_path, tmp_path, arm):
     _real_config(config_path)
     out = tmp_path / "initial_population.npz"
-    assert main(["initial-population", *_cell_args(config_path, out, arm=arm)]) == 0
+    assert (
+        main(["initial-population", *_cell_args(config_path, out, arm=arm, problem="truss")]) == 0
+    )
 
     population, provenance = load_initial_population(out)
-    assert population.shape[1] == 4
-    assert provenance["source"].startswith(f"prior:simulated:{arm}")
-    # What the prior demonstrably knows travels with the population it produced.
-    assert 0.0 <= provenance["precision"] <= 1.0
-    assert 0.0 <= provenance["measured_coverage"] <= 1.0
+    assert population.shape == (21, 3)
+    assert np.all(population >= 0.0) and np.all(population <= 1.0)
+    assert provenance["source"] == f"warm:{arm}"
+    assert provenance["rules"] > 0
+    assert provenance["history"] == 40
+    assert provenance["walk_failed"] is False
 
 
-def test_prior_quality_reaches_the_metrics(config_path, tmp_path):
-    """It is measured at the first stage and needed at the last."""
+def test_a_warm_arm_needs_a_problem_with_constraints(config_path, tmp_path):
     _real_config(config_path)
-    metrics_path = _run_cell(config_path, tmp_path, arm="informed")[2]
+    with pytest.raises(ValueError, match="needs a problem with constraints"):
+        main(
+            ["initial-population", *_cell_args(config_path, tmp_path / "x.npz", arm="directional")]
+        )
+
+
+def test_what_the_rule_base_held_reaches_the_metrics(config_path, tmp_path):
+    """It is recorded at the first stage and needed at the last."""
+    _real_config(config_path)
+    metrics_path = _run_cell(config_path, tmp_path, arm="interview", problem="truss")[2]
     computed = json.loads(metrics_path.read_text(encoding="utf-8"))
-    assert "precision" in computed
-    assert "measured_coverage" in computed
+    assert computed["rules"] > 0
+    assert computed["source"] == "warm:interview"
     assert computed["algorithm"] == "nsga3"
+    assert len(computed["feasible_share_trajectory"]) == computed["generations"]
 
 
 def test_a_stale_provenance_is_not_written_when_the_arm_mismatches(config_path, tmp_path):
@@ -198,11 +216,11 @@ def test_a_stale_provenance_is_not_written_when_the_arm_mismatches(config_path, 
     _real_config(config_path)
     population = _run_cell(config_path, tmp_path)[0]
     provenance = tmp_path / "stale.json"
-    with pytest.raises(ValueError, match="built for arm 'cold', not 'informed'"):
+    with pytest.raises(ValueError, match="built for arm 'cold', not 'interview'"):
         main(
             [
                 "run",
-                *_cell_args(config_path, tmp_path / "x.parquet", arm="informed"),
+                *_cell_args(config_path, tmp_path / "x.parquet", arm="interview"),
                 "--initial-population",
                 str(population),
                 "--provenance",
@@ -298,3 +316,26 @@ def test_the_optimizer_runs_at_the_cell_population_not_the_fallback(tmp_path):
     last = frame.filter(pl.col("generation") == frame["generation"].max())
     assert len(last) == 21
     assert json.loads(provenance.read_text())["population_size"] == 21
+
+
+def test_a_hedge_share_replaces_walked_members_with_the_cold_draw():
+    from brbwarm.prior.arms import initial_population
+    from brbwarm.problem.registry import family_for
+
+    class _Cell:
+        n, k, lam, epsilon = 3, 3, 0.0, 0.0
+
+    family = family_for("truss", _Cell())
+    cold, _ = initial_population("cold", family, 20, 7)
+    # Random weightings, so the walked part does not change with its own size.
+    plain, _ = initial_population("interview", family, 20, 7, history=40, weights="random")
+    hedged, built = initial_population(
+        "interview", family, 20, 7, history=40, hedge=0.25, weights="random"
+    )
+    assert hedged.shape == plain.shape == (20, 3)
+    assert built["hedge"] == 0.25
+    np.testing.assert_array_equal(hedged[:15], plain[:15])
+    # The hedged members are the cold arm's own draw at that size, not the walk's.
+    assert not np.array_equal(hedged[15:], plain[15:])
+    with pytest.raises(ValueError, match="hedge must be"):
+        initial_population("interview", family, 20, 7, history=40, hedge=1.0)

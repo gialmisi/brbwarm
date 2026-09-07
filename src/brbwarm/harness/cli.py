@@ -33,10 +33,8 @@ from brbwarm.harness.artifacts import (
 from brbwarm.harness.environment import library_provenance
 from brbwarm.harness.seeds import rng
 from brbwarm.metrics.convergence import summarise_convergence
-from brbwarm.metrics.quality import score_prior
-from brbwarm.prior.brb import EVERY, BRBPrior
-from brbwarm.prior.initialization import cold_latin_hypercube
-from brbwarm.prior.sources import ARMS, PRIOR_ARMS, simulated_prior
+from brbwarm.prior.arms import ARMS
+from brbwarm.prior.arms import initial_population as build_initial_population
 from brbwarm.problem.reference import (
     DEFAULT_ALGORITHMS as REFERENCE_ALGORITHMS,
 )
@@ -133,42 +131,30 @@ def initial_population(args: argparse.Namespace) -> int:
             return int(args.population_size)
         from brbwarm.glue.emo import effective_population_size
 
+        # Three objectives is the default here: this path serves the original
+        # sweep, whose problems all have three. The library harness for the
+        # two-objective problems sizes its own populations.
         return effective_population_size(args.algorithm, cell.population)
 
+    if args.arm not in ARMS:
+        raise ValueError(f"Unknown arm {args.arm!r}; expected one of {ARMS}.")
     if config.emo.engine == "placeholder":
         population = placeholders.random_initial_population(cell.population, cell.n, generator)
         provenance["source"] = "placeholder:uniform"
-    elif args.arm == "cold":
+    else:
         # Built at the size the algorithm will settle on rather than the size
         # requested, so the first generation is under the same selection
         # pressure as every later one.
         size = realised_size()
-        population = cold_latin_hypercube(size, cell.n, seed=int(generator.integers(2**32)))
-        provenance["source"] = "cold:latin-hypercube"
-        provenance["population_size"] = size
-    elif args.arm in PRIOR_ARMS:
-        size = realised_size()
-        family = family_for(args.problem, cell)
-        rule_set = simulated_prior(
-            family,
+        population, built = build_initial_population(
             args.arm,
-            rules=cell.regions,
-            seed=int(generator.integers(2**32)),
+            family_for(args.problem, cell),
+            size,
+            int(generator.integers(2**32)),
+            **config.engineer.model_dump(),
         )
-        prior = BRBPrior.construct_from_rules(rule_set)
-        # Every rule contributes an equal share, and none is filtered out: the
-        # rules already describe designs the expert stands behind, and a second
-        # pass over the coarse vocabulary would discard regions it cannot tell
-        # apart rather than regions that are worse.
-        population = prior.sample(size, seed=int(generator.integers(2**32)), cells=EVERY)
-        provenance["source"] = f"prior:{rule_set.provenance}"
+        provenance.update(built)
         provenance["population_size"] = size
-        # What the prior demonstrably knows, which is not the same as what it was
-        # asked for, and is the axis the benefit curves are drawn against.
-        provenance.update(score_prior(prior, family))
-    else:
-        raise ValueError(f"Unknown arm {args.arm!r}; expected one of {ARMS}.")
-
     save_initial_population(args.out, population, provenance)
     return 0
 
@@ -318,96 +304,6 @@ def reference_front(args: argparse.Namespace) -> int:
     return 0
 
 
-def calibration_report(args: argparse.Namespace) -> int:
-    """Render a calibration sweep to a report with figures.
-
-    Args:
-        args: The sweep to read and the directory to write into.
-
-    Returns:
-        A process exit status.
-    """
-    from brbwarm.metrics.calibration import Criterion
-    from brbwarm.metrics.report import write_report
-
-    metrics = pl.read_parquet(args.summary)
-    criterion = Criterion(
-        converged_multiple=args.converged_multiple,
-        stalled_improvement=args.stalled_improvement,
-    )
-    path = write_report(
-        metrics,
-        Path(args.out),
-        criterion,
-        provenance={
-            "algorithm": sorted(set(metrics["algorithm"]))
-            if "algorithm" in metrics.columns
-            else "unknown",
-            "template": sorted(set(metrics["template"]))
-            if "template" in metrics.columns
-            else "unknown",
-            "population_size": sorted(set(metrics["population_size"]))
-            if "population_size" in metrics.columns
-            else "unknown",
-            "runs": metrics.height,
-        },
-    )
-    print(path)
-    return 0
-
-
-def sandbox(args: argparse.Namespace) -> int:
-    """Serve the interactive prior sandbox.
-
-    Streamlit owns its own process and argument handling, so this hands the app
-    module over to its launcher rather than calling into it.
-
-    Args:
-        args: Where to bind.
-
-    Returns:
-        A process exit status.
-    """
-    import sys
-    from pathlib import Path as _Path
-
-    from streamlit.web import cli as streamlit_cli
-
-    app = _Path(__file__).resolve().parent.parent / "sandbox" / "app.py"
-    sys.argv = [
-        "streamlit",
-        "run",
-        str(app),
-        "--server.address",
-        args.host,
-        "--server.port",
-        str(args.port),
-        # Headless, or a first run stops at Streamlit's email prompt and never
-        # starts serving. It prints the URL to open either way.
-        "--server.headless",
-        "true",
-        "--browser.gatherUsageStats",
-        "false",
-    ]
-    status: int = streamlit_cli.main()
-    return status
-
-
-def dashboard(args: argparse.Namespace) -> int:
-    """Serve the interactive view over a results tree.
-
-    Args:
-        args: The results tree to read and where to bind.
-
-    Returns:
-        A process exit status.
-    """
-    from brbwarm.dashboard.app import serve
-
-    serve(args.results, host=args.host, port=args.port)
-    return 0
-
-
 def build_parser() -> argparse.ArgumentParser:
     """Return the top-level argument parser.
 
@@ -474,30 +370,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Replace an existing front, making earlier measurements incomparable.",
     )
     front_parser.set_defaults(handler=reference_front)
-
-    report_parser = subparsers.add_parser(
-        "calibration-report", help="Render a calibration sweep to a report with figures."
-    )
-    report_parser.add_argument("--summary", required=True, type=Path)
-    report_parser.add_argument("--out", required=True, type=Path)
-    report_parser.add_argument("--converged-multiple", default=2.0, type=float)
-    report_parser.add_argument("--stalled-improvement", default=0.05, type=float)
-    report_parser.set_defaults(handler=calibration_report)
-
-    dashboard_parser = subparsers.add_parser(
-        "dashboard", help="Serve an interactive view over a results tree."
-    )
-    dashboard_parser.add_argument("--results", default=Path("results"), type=Path)
-    dashboard_parser.add_argument("--host", default="127.0.0.1")
-    dashboard_parser.add_argument("--port", default=8050, type=int)
-    dashboard_parser.set_defaults(handler=dashboard)
-
-    sandbox_parser = subparsers.add_parser(
-        "sandbox", help="Author a prior and see what it does to a run."
-    )
-    sandbox_parser.add_argument("--host", default="127.0.0.1")
-    sandbox_parser.add_argument("--port", default=8501, type=int)
-    sandbox_parser.set_defaults(handler=sandbox)
 
     return parser
 

@@ -21,13 +21,6 @@ dependencies = [
 [project.scripts]
 brbwarm = "brbwarm.harness.cli:main"
 
-[project.optional-dependencies]
-viz = [
-    "dash>=4.4.1",
-    "matplotlib>=3.11.1",
-    "streamlit>=1.62.0",
-]
-
 [dependency-groups]
 dev = [
     "hypothesis>=6.100",
@@ -83,5 +76,5 @@ warn_unused_ignores = true
 warn_redundant_casts = true
 
 [[tool.mypy.overrides]]
-module = ["dash.*", "desdeo.*", "desdeo_brb.*", "pandas.*", "plotly.*", "scipy.*", "streamlit.*"]
+module = ["desdeo.*", "desdeo_brb.*", "scipy.*"]
 ignore_missing_imports = true

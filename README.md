@@ -17,11 +17,11 @@ contract can be swapped out:
 
 | Path | Responsibility |
 |---|---|
-| `src/brbwarm/problem/` | A tunable three-objective family with an analytically known front, Pareto set, and cell-level oracle. The oracle is the ground truth any prior is scored against. |
-| `src/brbwarm/prior/` | The rule-set data contract, the generators that produce rule sets of controlled quality and coverage, and the belief-rule-base facade that turns a rule set into sampled decision vectors. |
+| `src/brbwarm/problem/` | A tunable three-objective family with an analytically known front, and the boxed engineering problems with stored reference fronts. |
+| `src/brbwarm/prior/` | The simulated engineer, the interview that turns a design history into coarse answers, the belief rule base built from those answers alone, and the walk that reads an initial population off the rule base. |
 | `src/brbwarm/glue/` | The only place plain numpy arrays become DESDEO `Problem` and population objects. |
 | `src/brbwarm/harness/` | Seed derivation, artifact IO, and the command line the workflow invokes. |
-| `src/brbwarm/metrics/` | Convergence indicators against the analytic front, and the overlap measures that quantify prior quality. |
+| `src/brbwarm/metrics/` | Convergence indicators against the reference front, per generation, and the set coverage between two runs. |
 | `src/brbwarm/config.py` | The factor-grid schema. |
 
 Two invariants the code is built to hold:
@@ -140,21 +140,30 @@ arms would be equally stuck.
 ```sh
 uv run snakemake --snakefile workflow/Snakefile \
     --configfile config/calibration.yaml --cores 8
-uv run brbwarm calibration-report \
-    --summary results/calibration/summary.parquet --out <dir>
 ```
-
-The criterion lives in `brbwarm.metrics.calibration` rather than in the prose of
-a report, so a shortlist can be recomputed, and disagreed with, by changing
-`--converged-multiple` or `--stalled-improvement`.
 
 A configuration passed with `--configfile` is merged over the one the workflow
 declares, and the merged result is written to `<results_dir>/resolved_config.yaml`
 and handed to every job. So that file, not the one on the command line, records
 what a sweep actually ran with.
 
-Only the cold arm runs. Every other arm needs a prior, which does not exist yet;
-the pipeline refuses those arms rather than substituting something arbitrary.
+## Arms
+
+Every arm differs from the others only in its initial population, built by
+`brbwarm.prior.arms.initial_population`:
+
+| Arm | Initial population |
+|---|---|
+| `cold` | A Latin hypercube over the unit cube. |
+| `directional` | A simulated engineer reads which way each variable pushes each output off their own design history; those directions become a belief rule base, and the population is walked off the rule base's predictions to where it expects the constraint boundary. |
+| `interview` | The engineer answers a structured interview about past attempts, in words, bands and counts; the rule base is built from the answers alone and walked the same way. |
+| `bluffing` | The same interview answered at random: as many statements, in the same places, about nothing. The control for the form of the knowledge. |
+
+The engineer's history is drawn from the problem without reference to any
+optimum or front, and nothing from any optimisation run reaches a rule base.
+The `engineer` block of the configuration sets how long the history is, how
+many surprises and worst designs the interview asks for, which ballpark form is
+used, and whether the walk reads its directions globally or locally.
 
 ## Two dependency modes
 
@@ -183,69 +192,3 @@ development ones.
 Every artifact records the version and commit of each library that produced it,
 whichever mode it ran in, with a `-dirty` marker when a working copy had
 uncommitted changes.
-
-## Sandbox
-
-An interactive way to author a prior yourself and watch what it does:
-
-```sh
-uv sync --extra viz
-uv run brbwarm sandbox        # http://127.0.0.1:8501
-```
-
-Rules are edited as a grid: one row per rule, one column per key variable
-holding `low`, `medium`, `high`, or `-` for a variable the rule says nothing
-about, plus a consequent per objective and a weight. The grid can be seeded
-from the truly efficient regions (as the best a trustworthy expert could do)
-or started blank and written by hand. Rules need not name the same variables as
-one another.
-
-It then shows the initial population that prior produces beside the one a cold
-Latin hypercube gives, with the distance to the front and the mean coupling for
-each, and will run the optimizer from both on request.
-
-`brbwarm.sandbox.model` holds everything that is not display, so the same rule
-grids and populations can be built from a notebook or a test.
-
-## Dashboard
-
-An interactive view over a results tree, for inspecting where a population sits
-relative to the front it is chasing and how fast each arm got there:
-
-```sh
-uv sync --extra viz
-uv run brbwarm dashboard --results results        # http://127.0.0.1:8050
-```
-
-There is one control per field that varies in the tree: the optimizer, the arm,
-how many variables the expert commented on, and so on and a note listing what is
-held fixed everywhere. 
-
-Runs differing only by seed are one condition, drawn as a single median line
-rather than as five: what is being compared is setups. Lines are labelled by
-whatever distinguishes them, so pinning a field to one value drops it from the
-labels.
-
-Either indicator can be plotted, and the population at any generation is shown
-against the analytic front, on the three objective planes or as a rotatable 3D
-scatter. Play advances the generation automatically and loops at the end.
-
-Axes are pinned across a cell's whole run, so playing it shows the population
-moving rather than the axes rescaling around it. The limits are quantile-clipped
-and always contain the front: a scattered initial population can sit several
-times further out than anything that follows, and letting those few points set
-the scale would squeeze everything worth seeing into a corner. Some early points
-therefore fall outside the view. Zooming survives the next frame.
-
-It reads only persisted artifacts, never runs anything, and tolerates a partial
-sweep, so it can be pointed at a run still in progress. The tree is read once at
-startup; restart it to pick up new cells.
-
-The analytic front is overlaid only on runs the stand-in engine did not produce.
-A placeholder run optimizes a different function, so drawing the front beside it
-would invite a comparison that means nothing; the panel title says when the
-overlay has been withheld.
-
-`brbwarm.dashboard.data` carries no Dash or Plotly dependency and can be used on
-its own from a notebook to load runs, metrics, and per-generation objective
-vectors.
