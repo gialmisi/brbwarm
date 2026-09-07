@@ -1,11 +1,13 @@
 """Convergence metrics against the analytic front.
 
-IGD and hypervolume come from ``desdeo.tools``; what this module adds are the
-scalars that stay sensitive to a head start. Final IGD alone hides the effect
-being studied: once both arms converge they agree, and the whole question is
-which one got there first.
+IGD and hypervolume come from ``desdeo.tools``; the additive epsilon indicator
+and the feasible share are computed here, as are the per-generation
+trajectories and the scalars that stay sensitive to a head start. Final IGD
+alone hides the effect being studied: once both arms converge they agree, and
+the whole question is which one got there first.
 """
 
+import re
 from collections.abc import Callable
 
 import numpy as np
@@ -14,8 +16,60 @@ import polars as pl
 # Objective columns a run record carries.
 OBJECTIVE_COLUMNS = ("f_1", "f_2", "f_3")
 
+
+def objective_columns(run_record: pl.DataFrame) -> list[str]:
+    """Return the objective columns a run record carries, in numeric order.
+
+    A record names its objectives ``f_1`` upward. Reading them off the record
+    rather than assuming three lets the same metrics serve a two-objective
+    problem.
+    """
+    found = [name for name in run_record.columns if re.fullmatch(r"f_\d+", name)]
+    return sorted(found, key=lambda name: int(name[2:]))
+
+
 # Reference point for hypervolume, one component for every objective.
 DEFAULT_REFERENCE_POINT = 1.1
+
+
+def constraint_columns(run_record: pl.DataFrame) -> list[str]:
+    """Return the constraint columns a run record carries, if any.
+
+    DESDEO names a constraint ``g_1`` upward, the same way objectives are
+    ``f_1`` upward by the time a record is built. A record from a problem
+    stated without constraints has none, and everything downstream then treats
+    every solution as feasible.
+
+    Args:
+        run_record: A record from a run.
+
+    Returns:
+        The constraint column names, in order.
+    """
+    found = [name for name in run_record.columns if name.startswith("g_")]
+    return sorted(found, key=lambda name: int(name.split("_")[1]))
+
+
+def feasible_only(run_record: pl.DataFrame) -> pl.DataFrame:
+    """Drop the solutions that break a constraint.
+
+    An infeasible solution can dominate every feasible one, so measuring a
+    population without dropping them reports a hypervolume no admissible design
+    achieves. DESDEO's convention is that a positive constraint value means the
+    constraint is broken.
+
+    Args:
+        run_record: A record from a run.
+
+    Returns:
+        The record with infeasible rows removed. Unchanged where the problem
+        has no constraints.
+    """
+    columns = constraint_columns(run_record)
+    if not columns:
+        return run_record
+    keep = pl.all_horizontal([pl.col(name) <= 0.0 for name in columns])
+    return run_record.filter(keep)
 
 
 def igd_at(objectives: np.ndarray, reference_front: np.ndarray) -> float:
@@ -31,7 +85,37 @@ def igd_at(objectives: np.ndarray, reference_front: np.ndarray) -> float:
     # lazy import
     from desdeo.tools.indicators_unary import distance_indicators
 
+    if len(objectives) == 0:
+        # A generation with no feasible member has no distance to the front.
+        # It is not a zero, which would read as perfect; it is missing.
+        return float("nan")
     return float(distance_indicators(objectives, reference_front).igd)
+
+
+def epsilon_at(objectives: np.ndarray, reference_front: np.ndarray) -> float:
+    """Return the additive epsilon indicator of a set against the front.
+
+    The smallest amount by which every objective of every set member would
+    have to improve for the set to weakly dominate every front point. Unlike
+    IGD it is a worst case: one part of the front the set has not reached sets
+    the value on its own, however well the rest is covered.
+
+    Args:
+        objectives: Objective vectors of shape ``(n_individuals, m)``.
+        reference_front: The analytic front, shape ``(num_points, m)``.
+
+    Returns:
+        The epsilon value; smaller is closer, zero when every front point is
+        weakly dominated. ``nan`` for an empty set.
+    """
+    objectives = np.atleast_2d(np.asarray(objectives, dtype=float))
+    reference_front = np.atleast_2d(np.asarray(reference_front, dtype=float))
+    if len(objectives) == 0:
+        return float("nan")
+    # For every front point, the member that needs the smallest uniform shift
+    # to cover it; then the front point that needs the most.
+    shift = (objectives[:, None, :] - reference_front[None, :, :]).max(axis=2)
+    return float(shift.min(axis=0).max())
 
 
 def normalise(objectives: np.ndarray, ideal: np.ndarray, nadir: np.ndarray) -> np.ndarray:
@@ -85,18 +169,24 @@ def _per_generation(
     run_record: pl.DataFrame, measure: "Callable[[np.ndarray], float]"
 ) -> np.ndarray:
     """Apply *measure* to each generation's objective vectors, in order."""
-    missing = [
-        name for name in (*OBJECTIVE_COLUMNS, "generation") if name not in run_record.columns
-    ]
+    # Fewer than two objective columns is a defective record, and the three the
+    # study began with are what it is then held against.
+    found = objective_columns(run_record)
+    expected = found if len(found) >= 2 else list(OBJECTIVE_COLUMNS)
+    missing = [name for name in (*expected, "generation") if name not in run_record.columns]
     if missing:
         raise ValueError(f"Run record is missing columns {missing}.")
 
+    # Generations come from the whole record, not from the feasible part: a
+    # generation in which nothing is feasible still happened, and has to appear
+    # in the trajectory as the empty measurement it was.
     generations = run_record["generation"].unique().sort()
+    feasible = feasible_only(run_record)
     return np.array(
         [
             measure(
-                run_record.filter(pl.col("generation") == generation)
-                .select(*OBJECTIVE_COLUMNS)
+                feasible.filter(pl.col("generation") == generation)
+                .select(*objective_columns(run_record))
                 .to_numpy()
             )
             for generation in generations
@@ -136,6 +226,55 @@ def igd_trajectory(run_record: pl.DataFrame, reference_front: np.ndarray) -> np.
         ValueError: If the record lacks the columns this needs.
     """
     return _per_generation(run_record, lambda block: igd_at(block, reference_front))
+
+
+def epsilon_trajectory(run_record: pl.DataFrame, reference_front: np.ndarray) -> np.ndarray:
+    """Return the additive epsilon indicator per generation, in generation order.
+
+    Args:
+        run_record: A record carrying the objective columns and ``generation``.
+        reference_front: The analytic front, shape ``(num_points, m)``.
+
+    Returns:
+        Array of shape ``(n_generations,)``.
+
+    Raises:
+        ValueError: If the record lacks the columns this needs.
+    """
+    return _per_generation(run_record, lambda block: epsilon_at(block, reference_front))
+
+
+def feasible_share_trajectory(run_record: pl.DataFrame) -> np.ndarray:
+    """Return the share of each generation that breaks no constraint.
+
+    A diagnostic beside the indicators rather than one of them: a warm start
+    that seats its population inside the feasible region shows here first,
+    and a generation the indicators report as missing shows here as zero.
+
+    Args:
+        run_record: A record carrying ``generation`` and any constraint columns.
+
+    Returns:
+        Array of shape ``(n_generations,)``, all ones for an unconstrained
+        problem.
+
+    Raises:
+        ValueError: If the record has no ``generation`` column.
+    """
+    if "generation" not in run_record.columns:
+        raise ValueError("Run record is missing columns ['generation'].")
+    generations = run_record["generation"].unique().sort()
+    columns = constraint_columns(run_record)
+    if not columns:
+        return np.ones(len(generations))
+    feasible = pl.all_horizontal([pl.col(name) <= 0.0 for name in columns])
+    shares = (
+        run_record.with_columns(feasible.alias("_feasible"))
+        .group_by("generation")
+        .agg(pl.col("_feasible").mean())
+        .sort("generation")
+    )
+    return shares["_feasible"].to_numpy().astype(float)
 
 
 def budget_to_target(trajectory: np.ndarray, target: float) -> int | None:
@@ -195,13 +334,15 @@ def summarise_convergence(
         ideal, nadir = bounds
         columns = [
             pl.col(name).sub(low).truediv(high - low).alias(name)
-            for name, low, high in zip(OBJECTIVE_COLUMNS, ideal, nadir, strict=True)
+            for name, low, high in zip(objective_columns(run_record), ideal, nadir, strict=True)
         ]
         run_record = run_record.with_columns(columns)
         reference_front = normalise(reference_front, ideal, nadir)
 
     trajectory = igd_trajectory(run_record, reference_front)
     hypervolume = hypervolume_trajectory(run_record, reference_point)
+    epsilon = epsilon_trajectory(run_record, reference_front)
+    feasible_share = feasible_share_trajectory(run_record)
     return {
         "igd_trajectory": [float(value) for value in trajectory],
         "igd_initial": float(trajectory[0]),
@@ -214,6 +355,11 @@ def summarise_convergence(
         "hv_final": float(hypervolume[-1]),
         "hv_auc": area_under_curve(hypervolume),
         "hv_reference_point": float(reference_point),
+        "epsilon_trajectory": [float(value) for value in epsilon],
+        "epsilon_initial": float(epsilon[0]),
+        "epsilon_final": float(epsilon[-1]),
+        "epsilon_auc": area_under_curve(epsilon),
+        "feasible_share_trajectory": [float(value) for value in feasible_share],
         "normalised": bounds is not None,
         "generations": int(trajectory.size),
         "budget_to_target": {

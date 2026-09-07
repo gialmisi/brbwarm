@@ -7,6 +7,9 @@ import pytest
 from brbwarm.metrics import (
     area_under_curve,
     budget_to_target,
+    epsilon_at,
+    epsilon_trajectory,
+    feasible_share_trajectory,
     igd_at,
     igd_trajectory,
     summarise_convergence,
@@ -264,3 +267,130 @@ def test_both_analytic_problems_state_their_extremes_exactly():
         ideal, nadir = family.bounds()
         np.testing.assert_array_equal(ideal, np.zeros(3))
         np.testing.assert_array_equal(nadir, np.ones(3))
+
+
+class TestFeasibility:
+    """Measuring a constrained run means measuring only what is admissible.
+
+    An infeasible solution can dominate every feasible one, so a hypervolume
+    taken without dropping them reports a result no design achieves. A record
+    from a problem with no constraints has to pass through untouched, since
+    that is every other problem in the study.
+    """
+
+    def _record(self, constraints=True):
+        columns = {
+            "f_1": [0.5, 0.6, 0.01],
+            "f_2": [0.5, 0.6, 0.01],
+            "f_3": [0.5, 0.6, 0.01],
+            "generation": [1, 1, 1],
+        }
+        if constraints:
+            # The third solution is the good-looking infeasible one.
+            columns["g_1"] = [0.0, -1.0, 3.0]
+            columns["g_2"] = [-2.0, 0.0, 0.0]
+        return pl.DataFrame(columns)
+
+    def test_constraint_columns_are_found_in_order(self):
+        """Numbered columns sort numerically, so g_10 follows g_9 rather than g_1."""
+        from brbwarm.metrics.convergence import constraint_columns
+
+        record = self._record().rename({"g_2": "g_10"})
+        # Ordered numerically, so g_10 sorts after g_1 rather than beside it.
+        assert constraint_columns(record) == ["g_1", "g_10"]
+
+    def test_a_record_without_constraints_has_none(self):
+        """Every other problem in the study is unconstrained and must pass through."""
+        from brbwarm.metrics.convergence import constraint_columns, feasible_only
+
+        record = self._record(constraints=False)
+        assert constraint_columns(record) == []
+        assert feasible_only(record).equals(record)
+
+    def test_zero_is_feasible_and_positive_is_not(self):
+        """DESDEO's convention: a constraint at exactly zero is satisfied."""
+        from brbwarm.metrics.convergence import feasible_only
+
+        kept = feasible_only(self._record())
+        assert len(kept) == 2
+        assert kept["f_1"].to_list() == [0.5, 0.6]
+
+    def test_an_infeasible_solution_cannot_inflate_hypervolume(self):
+        """The failure this filter exists to prevent."""
+        from brbwarm.metrics import hypervolume_trajectory
+
+        with_constraints = float(hypervolume_trajectory(self._record())[0])
+        ignoring_them = float(hypervolume_trajectory(self._record(constraints=False))[0])
+        assert with_constraints < ignoring_them
+
+    def test_every_generation_survives_even_when_none_of_it_is_feasible(self):
+        """A generation in which nothing was admissible still happened."""
+        from brbwarm.metrics import hypervolume_trajectory
+
+        record = pl.DataFrame(
+            {
+                "f_1": [0.5, 0.5],
+                "f_2": [0.5, 0.5],
+                "f_3": [0.5, 0.5],
+                "g_1": [4.0, 0.0],
+                "generation": [1, 2],
+            }
+        )
+        trajectory = hypervolume_trajectory(record)
+        assert len(trajectory) == 2
+        assert trajectory[0] == 0.0
+        assert trajectory[1] > 0.0
+
+
+def test_igd_of_an_empty_set_is_missing_not_zero():
+    from brbwarm.metrics.convergence import hypervolume_at, igd_at
+
+    front = np.array([[0.0, 1.0], [1.0, 0.0]])
+    assert np.isnan(igd_at(np.zeros((0, 2)), front))
+    assert hypervolume_at(np.zeros((0, 2))) == 0.0
+
+
+def test_epsilon_is_the_worst_uniform_shift_needed_to_cover_the_front():
+    front = np.array([[0.0, 1.0], [1.0, 0.0]])
+    assert epsilon_at(front, front) == 0.0
+    assert epsilon_at(front + 0.1, front) == pytest.approx(0.1)
+    # One front point left uncovered sets the value alone.
+    assert epsilon_at(np.array([[0.0, 1.0]]), front) == pytest.approx(1.0)
+    assert epsilon_at(np.array([[-0.5, -0.5]]), front) == pytest.approx(-0.5)
+    assert np.isnan(epsilon_at(np.empty((0, 2)), front))
+
+
+def test_epsilon_trajectory_follows_the_shift_and_skips_infeasible_members():
+    record = _record([0.3, 0.1, 0.0])
+    trajectory = epsilon_trajectory(record, FRONT)
+    assert trajectory.shape == (3,)
+    # Twenty points cannot cover two hundred, so the unshifted set keeps a
+    # small positive epsilon; a uniform shift adds to it exactly.
+    assert 0.0 < trajectory[2] < 0.1
+    assert trajectory - trajectory[2] == pytest.approx([0.3, 0.1, 0.0])
+    # Marking every member of generation 1 infeasible leaves that generation empty.
+    broken = record.with_columns(
+        pl.when(pl.col("generation") == 1).then(1.0).otherwise(-1.0).alias("g_1")
+    )
+    assert np.isnan(epsilon_trajectory(broken, FRONT)[0])
+    assert epsilon_trajectory(broken, FRONT)[2] == pytest.approx(trajectory[2])
+
+
+def test_feasible_share_is_one_without_constraints_and_counts_with_them():
+    record = _record([0.3, 0.1])
+    assert feasible_share_trajectory(record).tolist() == [1.0, 1.0]
+    half = record.with_columns(
+        pl.when(pl.int_range(pl.len()) % 2 == 0).then(0.5).otherwise(-1.0).alias("g_1")
+    )
+    shares = feasible_share_trajectory(half)
+    assert shares.shape == (2,)
+    assert np.all(shares > 0.0) and np.all(shares < 1.0)
+    with pytest.raises(ValueError, match="generation"):
+        feasible_share_trajectory(record.drop("generation"))
+
+
+def test_summary_carries_epsilon_and_feasible_share():
+    computed = summarise_convergence(_record([0.2, 0.0]), FRONT)
+    assert len(computed["epsilon_trajectory"]) == 2
+    assert computed["epsilon_initial"] > computed["epsilon_final"]
+    assert computed["feasible_share_trajectory"] == [1.0, 1.0]
