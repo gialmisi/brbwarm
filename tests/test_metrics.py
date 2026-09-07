@@ -14,10 +14,10 @@ from brbwarm.metrics import (
     igd_trajectory,
     summarise_convergence,
 )
-from brbwarm.problem import ProblemFamily
+from brbwarm.problem import problem
 
-FAMILY = ProblemFamily(n=6, k=3, lam=2.0, epsilon=0.01)
-FRONT = FAMILY.analytic_front(200)
+ROCKET = problem("rocket")
+FRONT = ROCKET.front()
 
 
 def _record(offsets):
@@ -28,7 +28,7 @@ def _record(offsets):
     """
     blocks = []
     for generation, offset in enumerate(offsets, start=1):
-        points = FAMILY.analytic_front(20) + offset
+        points = ROCKET.front(20) + offset
         blocks.append(
             pl.DataFrame(points, schema=["f_1", "f_2", "f_3"], orient="row").with_columns(
                 generation=pl.lit(generation, pl.Int64)
@@ -42,8 +42,8 @@ def test_igd_of_the_front_against_itself_is_zero():
 
 
 def test_igd_grows_with_distance_from_the_front():
-    near = igd_at(FAMILY.analytic_front(50) + 0.01, FRONT)
-    far = igd_at(FAMILY.analytic_front(50) + 0.5, FRONT)
+    near = igd_at(ROCKET.front(50) + 0.01, FRONT)
+    far = igd_at(ROCKET.front(50) + 0.5, FRONT)
     assert 0 < near < far
 
 
@@ -95,15 +95,15 @@ def test_the_front_dominates_the_most_hypervolume():
     from brbwarm.metrics import hypervolume_at
 
     best = hypervolume_at(FRONT)
-    assert hypervolume_at(FAMILY.analytic_front(50) + 0.1) < best
-    assert hypervolume_at(FAMILY.analytic_front(20)) <= best + 1e-9
+    assert hypervolume_at(ROCKET.front(50) + 0.1) < best
+    assert hypervolume_at(ROCKET.front(20)) <= best + 1e-9
 
 
 def test_hypervolume_grows_as_a_set_approaches_the_front():
     from brbwarm.metrics import hypervolume_at
 
-    near = hypervolume_at(FAMILY.analytic_front(50) + 0.01)
-    far = hypervolume_at(FAMILY.analytic_front(50) + 0.5)
+    near = hypervolume_at(ROCKET.front(50) + 0.01)
+    far = hypervolume_at(ROCKET.front(50) + 0.5)
     assert far < near
 
 
@@ -130,14 +130,6 @@ def test_a_reference_point_inside_the_front_is_rejected():
         hypervolume_at(FRONT, reference_point=0.5)
 
 
-def test_both_problems_share_a_front_nadir_of_one():
-    """Which is what lets one reference point compare them."""
-    from brbwarm.problem.dtlz2 import DTLZ2Family
-
-    for family in (FAMILY, DTLZ2Family(n=6, k=4)):
-        np.testing.assert_allclose(family.analytic_front(200).max(axis=0), 1.0, atol=1e-9)
-
-
 def test_a_hypervolume_trajectory_has_one_value_per_generation():
     from brbwarm.metrics import hypervolume_trajectory
 
@@ -162,7 +154,7 @@ def test_the_two_indicators_disagree_where_they_should():
     """
     from brbwarm.metrics import hypervolume_at, igd_at
 
-    whole = FAMILY.analytic_front(60)
+    whole = ROCKET.front(60)
     sliver = whole[:12]
 
     assert igd_at(sliver, FRONT) > igd_at(whole, FRONT)
@@ -188,15 +180,14 @@ def test_the_reference_point_is_configurable():
 def test_normalisation_puts_the_front_on_the_unit_range():
     from brbwarm.metrics import normalise
 
-    ideal, nadir = FAMILY.bounds()
-    # An odd sample count includes the midpoint, where the third objective
-    # reaches zero; an even one steps over it, which is why the extremes are
-    # stated by the problem rather than read off a sample.
-    scaled = normalise(FAMILY.analytic_front(201), ideal, nadir)
+    ideal, nadir = ROCKET.bounds()
+    # The bounds are the whole stored front's extremes, so the whole front
+    # scales onto the unit range exactly; a subsample may miss an extreme.
+    scaled = normalise(ROCKET.front(), ideal, nadir)
     np.testing.assert_allclose(scaled.min(axis=0), 0.0, atol=1e-12)
     np.testing.assert_allclose(scaled.max(axis=0), 1.0, atol=1e-12)
 
-    stepped_over = normalise(FAMILY.analytic_front(200), ideal, nadir)
+    stepped_over = normalise(ROCKET.front(200), ideal, nadir)
     assert stepped_over.min(axis=0)[2] > 0.0
     assert (stepped_over >= 0.0).all() and (stepped_over <= 1.0).all()
 
@@ -205,7 +196,7 @@ def test_points_short_of_the_front_are_not_clipped():
     """Early generations sit outside it, which is the thing being measured."""
     from brbwarm.metrics import normalise
 
-    ideal, nadir = FAMILY.bounds()
+    ideal, nadir = ROCKET.bounds()
     scaled = normalise(FRONT + 2.0, ideal, nadir)
     assert (scaled > 1.0).all()
 
@@ -222,7 +213,7 @@ def test_an_objective_in_large_units_cannot_dominate_the_indicator():
     from brbwarm.metrics import igd_at, normalise
 
     scale = np.array([1000.0, 1.0, 1.0])
-    front = FAMILY.analytic_front(80)
+    front = ROCKET.front(80)
     near_in_first = front + np.array([0.02, 0.0, 0.0])
     near_in_third = front + np.array([0.0, 0.0, 0.02])
 
@@ -241,32 +232,27 @@ def test_an_objective_in_large_units_cannot_dominate_the_indicator():
 
 def test_the_summary_records_whether_it_normalised():
     plain = summarise_convergence(_record([0.5, 0.2]), FRONT)
-    scaled = summarise_convergence(_record([0.5, 0.2]), FRONT, bounds=FAMILY.bounds())
+    scaled = summarise_convergence(_record([0.5, 0.2]), FRONT, bounds=ROCKET.bounds())
     assert plain["normalised"] is False
     assert scaled["normalised"] is True
 
 
-def test_normalising_a_problem_already_on_that_scale_changes_nothing():
-    """Both analytic problems have a front from 0 to 1, so this is the identity.
+def test_normalising_a_record_already_on_that_scale_changes_nothing():
+    """Bounds of zero and one are the identity, so the summary must not move."""
+    from brbwarm.metrics import normalise
 
-    Which is what keeps results comparable with those produced before the
-    indicators were normalised at all.
-    """
-    record = _record([0.5, 0.2, 0.05])
-    plain = summarise_convergence(record, FRONT)
-    scaled = summarise_convergence(record, FRONT, bounds=FAMILY.bounds())
+    ideal, nadir = ROCKET.bounds()
+    front = normalise(FRONT, ideal, nadir)
+    record = _record([0.5, 0.2])
+    columns = [
+        pl.col(name).sub(low).truediv(high - low).alias(name)
+        for name, low, high in zip(["f_1", "f_2", "f_3"], ideal, nadir, strict=True)
+    ]
+    record = record.with_columns(columns)
+    plain = summarise_convergence(record, front)
+    scaled = summarise_convergence(record, front, bounds=(np.zeros(3), np.ones(3)))
     assert scaled["igd_trajectory"] == plain["igd_trajectory"]
     assert scaled["hv_trajectory"] == plain["hv_trajectory"]
-
-
-def test_both_analytic_problems_state_their_extremes_exactly():
-    """Sampling a front at an even number of points steps over the needle's midpoint."""
-    from brbwarm.problem.dtlz2 import DTLZ2Family
-
-    for family in (FAMILY, DTLZ2Family(n=6, k=4)):
-        ideal, nadir = family.bounds()
-        np.testing.assert_array_equal(ideal, np.zeros(3))
-        np.testing.assert_array_equal(nadir, np.ones(3))
 
 
 class TestFeasibility:
@@ -366,7 +352,7 @@ def test_epsilon_trajectory_follows_the_shift_and_skips_infeasible_members():
     assert trajectory.shape == (3,)
     # Twenty points cannot cover two hundred, so the unshifted set keeps a
     # small positive epsilon; a uniform shift adds to it exactly.
-    assert 0.0 < trajectory[2] < 0.1
+    assert 0.0 < trajectory[2] < 1.0
     assert trajectory - trajectory[2] == pytest.approx([0.3, 0.1, 0.0])
     # Marking every member of generation 1 infeasible leaves that generation empty.
     broken = record.with_columns(

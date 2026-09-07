@@ -1,66 +1,56 @@
-# brbwarm — warm-starting an EMO from a belief-rule-base prior
+# brbwarm — warm-starting an EMO from an engineer's interview
 
-A simulation study of population initialization for evolutionary multiobjective
-optimization. When qualitative knowledge about a problem is encoded as a small
-belief rule base and used only to build the initial population, how much does it
-accelerate convergence compared with a cold Latin-hypercube start, and how does
-that benefit depend on the quality and coverage of the encoded knowledge?
-
-The interesting quantity is not whether a good prior helps, but the mapping from
-prior quality and coverage to convergence benefit: its shape, its ceiling, and
-the manner it degrades as the encoded knowledge becomes partial or wrong.
+A simulation study of population initialisation for evolutionary
+multiobjective optimisation. An engineer who has built things answers a
+structured interview about how a design problem behaves: which way each
+variable pushes each output, where outputs mostly landed, what they change
+first when a design fails, which combinations surprised them. The answers,
+and nothing else, become a belief rule base. The initial population is walked
+off the rule base's own predictions, without spending an evaluation. The
+question is how much of a head start that gives an optimiser under a small
+evaluation budget, compared with a cold start, and compared with the same
+interview answered at random.
 
 ## Design
 
-Six responsibilities joined by data contracts, so any piece respecting a
-contract can be swapped out:
-
 | Path | Responsibility |
 |---|---|
-| `src/brbwarm/problem/` | A tunable three-objective family with an analytically known front, and the boxed engineering problems with stored reference fronts. |
-| `src/brbwarm/prior/` | The simulated engineer, the interview that turns a design history into coarse answers, the belief rule base built from those answers alone, and the walk that reads an initial population off the rule base. |
-| `src/brbwarm/glue/` | The only place plain numpy arrays become DESDEO `Problem` and population objects. |
-| `src/brbwarm/harness/` | Seed derivation, artifact IO, and the command line the workflow invokes. |
-| `src/brbwarm/metrics/` | Convergence indicators against the reference front, per generation, and the set coverage between two runs. |
-| `src/brbwarm/config.py` | The factor-grid schema. |
+| `src/brbwarm/problem/` | DESDEO's engineering test problems, read on the unit cube, and the stored reference fronts they are measured against. |
+| `src/brbwarm/prior/` | The design history the engineer answers from, the interview and its bluffing control, the rule base built from the answers and combined with desdeo-brb's evidential reasoning, the walk that reads a population off it, and the arms. |
+| `src/brbwarm/glue/` | The only place plain numpy arrays become DESDEO `Problem` and population objects, and the one function that runs an optimiser to an evaluation budget. |
+| `src/brbwarm/metrics/` | IGD, hypervolume, additive epsilon and feasible share per generation, and set coverage between two runs per generation. |
+| `src/brbwarm/harness/` | The sweep, the report, seed derivation, provenance, and the command line. |
+| `src/brbwarm/config.py` | The sweep's settings, read from a file. |
 
 Two invariants the code is built to hold:
 
-* **Nothing numerical is a constant.** The problem dimension `n`, the number of
-  key variables `K`, the coupling weight `lambda`, the filler weight `epsilon`,
-  the population size, and the budget are swept inputs read from `config.yaml`,
-  never literals in the source.
-* **The initial population is the only manipulated variable.** Population size,
-  evaluation budget, and every EMO operator setting are identical across arms.
+* **No solution reaches the rule base.** The engineer's history is drawn from
+  the problem without reference to any optimum, the engineer keeps only coarse
+  answers from it, and nothing from any optimisation run reaches the rule
+  base. The bluffing arm answers the same questions at random and is the
+  control for the form of the knowledge against its content.
+* **The initial population is the only manipulated variable.** Population
+  size, evaluation budget and every operator setting are identical across
+  arms, and every optimiser runs at the population size the reference-vector
+  lattice realises for the problem, so equal generations are equal
+  evaluations.
 
-The computational core is importable and runnable on its own; the workflow only
-calls thin command-line entry points, so no experiment logic lives in the
-workflow rules.
+Nothing numerical is a constant of the code: problems, optimisers, population
+sizes, the budget, the seeds, the arms and the interview's settings are all
+inputs read from the configuration.
 
 ## Dependencies
 
-Three sibling repositories, checked out next to each other:
+Two libraries, resolved from sibling checkouts during development:
 
 ```
 workspace/
 ├── xlemoo-brb/     # this repo
-├── DESDEO/         # evolutionary multiobjective optimization
-└── desdeo-brb/     # belief rule bases (standalone; does not depend on DESDEO)
+├── DESDEO/         # evolutionary multiobjective optimisation
+└── desdeo-brb/     # belief rule bases; the evidential reasoning combination
 ```
 
-The dependency direction is one-way: this repository depends on both libraries,
-and neither library references it. The problem family, the arms, the workflow,
-the metrics, and the glue stay here; belief-rule-base-generic code belongs in
-`desdeo-brb`, and optimization-generic code in `DESDEO`.
-
-The library boundary is plain numpy: `desdeo-brb` operates on decision vectors in
-`[0, 1]^n` as `np.ndarray`, and wrapping those into DESDEO population and problem
-objects happens only in `src/brbwarm/glue/`.
-
-Python 3.12 (DESDEO requires `>=3.12,<3.14`), managed with `uv`, as both
-libraries are.
-
-## Setup
+Python 3.12, managed with `uv`.
 
 ```sh
 uv sync          # creates .venv with both libraries installed editable
@@ -68,126 +58,61 @@ uv run pytest
 uv run ruff check . && uv run mypy
 ```
 
-`uv sync` resolves `desdeo` and `desdeo-brb` from the sibling working copies via
-the `[tool.uv.sources]` entries in `pyproject.toml`, so local edits to either
-library take effect immediately.
+`uv sync` resolves `desdeo` and `desdeo-brb` from the sibling working copies
+via the `[tool.uv.sources]` entries in `pyproject.toml`. That is convenient
+and deliberately not reproducible: the resolved code is whatever is in those
+working trees. For the runs behind a reported figure, point those entries at
+pinned revisions of both libraries instead, so that the whole environment
+resolves from `pyproject.toml` and `uv.lock` alone.
 
-## Running the workflow
+## Reproducing the paper
 
-```sh
-uv run snakemake --snakefile workflow/Snakefile --cores 4          # run
-uv run snakemake --snakefile workflow/Snakefile -n                 # plan only
-```
+Three commands. Each reads and writes files, so a sweep can be rerun in part
+and its report regenerated from the stored results.
 
-The grid is `config/config.yaml`; pass `--configfile` to run a different one,
-such as the calibration sweep in `config/calibration.yaml`. One job per stage
-per cell, where a cell is a
-point of `(arm, factor cell, seed)`:
-
-```
-config.yaml
-  └─ results/{problem}/{algorithm}/{arm}/{cell}/seed-{seed}/initial_population.npz
-       └─ .../run_record.parquet  (+ run_provenance.json)
-            └─ .../metrics.json
-                 └─ results/summary.parquet
-```
-
-Optimizers compared at equal generations must also run at equal population
-sizes, or they are not on equal evaluation budgets. Reference-vector methods
-realize only the counts a simplex lattice produces, so the requested size is
-resolved to the nearest of those (over three objectives a request of 100
-becomes 105, and the substitution is reported when it happens).
-
-Methods that would accept any size are held to the same lattice. The size
-follows from the study, not from whichever optimizers a given sweep contains, so
-that a run of one method can be compared with a run of another made separately.
-
-The problem and the optimizer are part of the path rather than only of the
-parameters. Two problems, or two optimizers, over the same grid are two sets of
-results; keyed by cell alone they would overwrite one another silently. Both are
-swept lists, so one sweep can span several and land in one summary.
-
-Each stage persists an explicit artifact, so a cell is reproducible in isolation
-and an incremental re-run recomputes only what changed. The `{cell}` component
-encodes every factor value and parses back into the cell that produced it, which
-is what makes a stale artifact traceable rather than merely stale.
-
-Per-cell settings reach a rule through `params` rather than as a file input.
-Editing one configuration value therefore invalidates only the jobs that read it:
-changing the algorithm re-runs the search and the metrics but leaves the initial
-populations alone, while adding a seed or widening a factor adds cells without
-disturbing the ones already computed.
-
-Rules contain no logic. Each shells out to one `brbwarm` subcommand, so the same
-cell can be reproduced from the shell:
+**Fronts.** A problem's reference front is approximated once by pooling long
+runs of three optimisers, and stored under `data/reference_fronts/` with a
+record of what produced it. The fronts the paper used are in the repository;
+regenerate one only knowing that every measurement against it changes:
 
 ```sh
-uv run brbwarm initial-population --config config/config.yaml \
-    --arm cold --cell "$CELL" --seed 1 --out /tmp/init.npz
+uv run brbwarm reference-front --problem mcwb_tapered --overwrite
 ```
 
-Seeds derive from `base_seed` by hashing the cell coordinates, so cells are
-independent and adding a factor to the grid does not renumber existing ones.
-
-## Calibration
-
-`config/calibration.yaml` sweeps the coupling weight, the problem size, and the
-budget horizon over the cold baseline alone, to locate a region where the effect
-would be measurable: cold start clearly short of the front at the horizon,
-neither converged, which leaves nothing to improve on, nor stalled, where both
-arms would be equally stuck.
+**Sweep.** `config/paper.yaml` is the sweep the paper reports: twelve
+problems, NSGA-III, NSGA-II and IBEA at their DESDEO defaults, population
+sizes 105 and 42, 1050 evaluations, twenty seeds, and the arms cold,
+interview and bluffing.
 
 ```sh
-uv run snakemake --snakefile workflow/Snakefile \
-    --configfile config/calibration.yaml --cores 8
+uv run brbwarm sweep --config config/paper.yaml --out results/paper
 ```
 
-A configuration passed with `--configfile` is merged over the one the workflow
-declares, and the merged result is written to `<results_dir>/resolved_config.yaml`
-and handed to every job. So that file, not the one on the command line, records
-what a sweep actually ran with.
+One JSON file per optimiser and population size lands in `results/paper`,
+holding per problem, arm and seed the trajectories of every indicator over
+generations, the feasible share, the coverage against the cold arm in both
+directions, the head start and the catch-up generation, plus the
+configuration and the library versions that produced them. A subset of
+problems can be run with `--problems a,b`, and the file is updated in place.
 
-## Arms
-
-Every arm differs from the others only in its initial population, built by
-`brbwarm.prior.arms.initial_population`:
-
-| Arm | Initial population |
-|---|---|
-| `cold` | A Latin hypercube over the unit cube. |
-| `interview` | The engineer answers a structured interview about past attempts, in words, bands and counts; the rule base is built from the answers alone and walked the same way. |
-| `bluffing` | The same interview answered at random: as many statements, in the same places, about nothing. The control for the form of the knowledge. |
-
-The engineer's history is drawn from the problem without reference to any
-optimum or front, and nothing from any optimisation run reaches a rule base.
-The `engineer` block of the configuration sets how long the history is, how
-many surprises and worst designs the interview asks for, which ballpark form is
-used, and whether the walk reads its directions globally or locally.
-
-## Two dependency modes
-
-Which mode a run used is not a detail, it decides whether the numbers are
-quotable.
-
-**Development (default).** `uv sync` installs `desdeo` and `desdeo-brb` as
-editable checkouts of the sibling working copies. Edits to either library take
-effect immediately, and the workflow runs in that environment. Convenient, and
-deliberately not reproducible: the resolved code is whatever is in those working
-trees right now, including uncommitted changes.
-
-**Reported runs.** Anything whose output is intended for the paper must resolve
-from pinned specifications. `workflow/envs/brbwarm.yaml` pins both libraries to
-full commit SHAs, and every rule declares it:
+**Report.**
 
 ```sh
-uv run snakemake --snakefile workflow/Snakefile --use-conda --cores 4
+uv run brbwarm report --results results/paper --out results/paper/report
 ```
 
-Bump a SHA deliberately and re-run the affected cells. Never let a reported
-figure come from an unpinned resolution, and never report a mixture of the two
-modes: delete `results/` and re-run rather than topping up pinned results with
-development ones.
+writes `tables.md`, the counts of significant wins and losses over problems
+per optimiser, population and comparison, with the per-problem signs, and
+one figure per optimiser and population with the median trajectory and
+interquartile band of each arm.
 
-Every artifact records the version and commit of each library that produced it,
-whichever mode it ran in, with a `-dirty` marker when a working copy had
-uncommitted changes.
+## The interview
+
+The questions, and what each yields, are listed in the docstring of
+`brbwarm.prior.interview`. Every question is about past attempts, never about
+wants, so the answers would be the same whatever the engineer wished for; a
+control question at the end checks exactly that. The simulated engineer
+answers from a design history: the better half of a modest number of
+feasible attempts, plus raw attempts that broke a constraint. Every answer is
+coarse, as a person's would be: three-level words, a frequency in three words,
+a band, a count.

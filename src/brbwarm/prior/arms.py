@@ -16,7 +16,6 @@ from brbwarm.prior.history import design_history
 from brbwarm.prior.initialization import cold_latin_hypercube
 from brbwarm.prior.interview import InterviewEngineer, InterviewRuleBase
 from brbwarm.prior.walk import warm_start
-from brbwarm.problem.base import ReferentialProblem
 from brbwarm.problem.boxed import BoxedProblem
 
 COLD = "cold"
@@ -33,7 +32,7 @@ MINIMUM_HISTORY = 10
 
 def initial_population(
     arm: str,
-    family: ReferentialProblem,
+    family: BoxedProblem,
     count: int,
     seed: int,
     *,
@@ -83,8 +82,6 @@ def initial_population(
     if arm == COLD:
         population = cold_latin_hypercube(count, family.n, seed=cold_seed)
         return population, {"source": "cold:latin-hypercube"}
-    if not isinstance(family, BoxedProblem):
-        raise ValueError(f"The {arm!r} arm needs a problem with constraints to learn from.")
     past = design_history(family, history, history_seed)
     if len(past) < MINIMUM_HISTORY:
         raise ValueError(

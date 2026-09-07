@@ -1,8 +1,7 @@
 """Handing a problem to DESDEO.
 
-Each problem knows how to state itself as a DESDEO ``Problem``, the needle by
-building expressions, DTLZ2 by asking DESDEO for its own implementation, so
-this is the one entry point rather than for problems.
+A boxed problem knows how to state itself as a DESDEO ``Problem`` on the unit
+cube; this is the one entry point the optimizer side uses for it.
 """
 
 from typing import TYPE_CHECKING
@@ -10,16 +9,16 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from desdeo.problem import Problem
 
-    from brbwarm.problem.base import ReferentialProblem
+    from brbwarm.problem.boxed import BoxedProblem
 
 
-def as_desdeo_problem(family: "ReferentialProblem") -> "Problem":
-    """Return *family* as a DESDEO ``Problem``.
+def as_desdeo_problem(problem: "BoxedProblem") -> "Problem":
+    """Return *problem* as a DESDEO ``Problem``.
 
     Args:
-        family: The problem to hand over.
+        problem: The problem to hand over.
 
     Returns:
         The DESDEO representation of it.
     """
-    return family.desdeo_problem()
+    return problem.desdeo_problem()

@@ -1,12 +1,7 @@
-"""Warm-starting an EMO population from a belief-rule-base prior.
+"""Warm-starting an EMO population from an engineer's interview, as a belief rule base."""
 
-The package is importable
-and runnable without Snakemake; the workflow in ``workflow/`` only invokes
-CLI entry points from `brbwarm.harness.cli`.
-"""
+from brbwarm.config import EngineerConfig, SweepConfig
 
-from brbwarm.config import ExperimentConfig, FactorCell
-
-__all__ = ["ExperimentConfig", "FactorCell", "__version__"]
+__all__ = ["SweepConfig", "EngineerConfig", "__version__"]
 
 __version__ = "0.1.0"

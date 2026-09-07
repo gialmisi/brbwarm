@@ -1,22 +1,9 @@
 """The nine two-objective engineering problems build, evaluate, and carry their constraints."""
 
-from dataclasses import dataclass
-
 import numpy as np
 import pytest
 
-from brbwarm.problem.registry import family_for
-
-
-@dataclass(frozen=True)
-class Cell:
-    """A difficulty cell: enough of the protocol to build a boxed family."""
-
-    n: int
-    k: int
-    lam: float = 0.0
-    epsilon: float = 0.0
-
+from brbwarm.problem.registry import problem
 
 # name, variables, constraints as DESDEO declares them
 NINE = [
@@ -34,7 +21,7 @@ NINE = [
 
 @pytest.mark.parametrize(("name", "n", "constraints"), NINE)
 def test_builds_at_two_objectives_with_its_constraints(name, n, constraints):
-    family = family_for(name, Cell(n=n, k=n))
+    family = problem(name)
     assert family.n == n
     assert family.n_objectives == 2
     assert len(family._original.constraints or []) == constraints
@@ -43,7 +30,7 @@ def test_builds_at_two_objectives_with_its_constraints(name, n, constraints):
 @pytest.mark.parametrize(("name", "n", "constraints"), NINE)
 def test_evaluates_on_the_unit_cube(name, n, constraints):
     """The welded beam variants need the problem's constants forwarded; this is what caught it."""
-    family = family_for(name, Cell(n=n, k=n))
+    family = problem(name)
     x = np.random.default_rng(0).random((50, n))
     objectives = np.asarray(family.evaluate(x))
     violations = np.asarray(family.violations(x))
@@ -56,12 +43,12 @@ def test_evaluates_on_the_unit_cube(name, n, constraints):
 
 
 def test_water_management_has_five_objectives_and_seven_constraints():
-    from brbwarm.problem.registry import family_for
+    from brbwarm.problem.registry import problem
 
     class _Cell:
         n, k, lam, epsilon = 3, 3, 0.0, 0.0
 
-    family = family_for("water", _Cell())
+    family = problem("water")
     x = np.random.default_rng(0).random((50, 3))
     assert family.n == 3 and family.n_objectives == 5
     assert family.evaluate(x).shape == (50, 5)

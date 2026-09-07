@@ -3,17 +3,12 @@
 import numpy as np
 
 from brbwarm.prior import design_history
-from brbwarm.problem.registry import family_for
-
-
-class _Cell:
-    def __init__(self, n):
-        self.n, self.k, self.lam, self.epsilon = n, n, 0.0, 0.0
+from brbwarm.problem.registry import problem
 
 
 def test_the_history_keeps_the_better_share_of_a_modest_number_of_attempts():
     """The attempts are the first count / keep_share feasible draws, ranked, and the best keep_share kept."""
-    family = family_for("rocket", _Cell(4))
+    family = problem("rocket")
     half = design_history(family, 100, seed=5, keep_share=0.5, failed_share=0.3)
     everything = design_history(family, 100, seed=5, keep_share=1.0, failed_share=0.3)
     assert half.shape == (100, 4) and everything.shape == (100, 4)
@@ -32,7 +27,7 @@ def test_the_history_keeps_the_better_share_of_a_modest_number_of_attempts():
 
 
 def test_the_batch_size_does_not_change_the_history():
-    family = family_for("rocket", _Cell(4))
+    family = problem("rocket")
     assert np.allclose(
         design_history(family, 100, seed=3, batch=5000),
         design_history(family, 100, seed=3, batch=300),
@@ -40,13 +35,13 @@ def test_the_batch_size_does_not_change_the_history():
 
 
 def test_a_smaller_keep_share_does_not_shorten_the_history():
-    family = family_for("truss", _Cell(3))
+    family = problem("truss")
     assert len(design_history(family, 40, seed=1, keep_share=0.5)) == 40
     assert len(design_history(family, 40, seed=1, keep_share=0.25)) == 40
 
 
 def test_the_history_holds_failures_on_a_constrained_problem():
-    family = family_for("carsidec", _Cell(7))
+    family = problem("carsidec")
     history = design_history(family, 100, seed=1)
     broken = np.asarray(family.violations(history)) > 0.0
     assert len(history) == 100

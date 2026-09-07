@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
-from brbwarm.problem.base import ReferentialProblem
+from brbwarm.problem.boxed import BoxedProblem
 
 # Optimizers pooled to build a front. Reference-vector and dominance-based
 # methods spread differently, so the union covers more than any one.
@@ -199,8 +199,7 @@ def non_dominated_indices(objectives: np.ndarray) -> np.ndarray:
 
 
 def generate_reference_front(
-    family: ReferentialProblem,
-    problem: str,
+    problem: BoxedProblem,
     algorithms: tuple[str, ...] = DEFAULT_ALGORITHMS,
     population_size: int = DEFAULT_POPULATION,
     generations: int = DEFAULT_GENERATIONS,
@@ -209,8 +208,7 @@ def generate_reference_front(
     """Approximate a problem's front by pooling several long runs.
 
     Args:
-        family: The problem to approximate a front for.
-        problem: Its registered name, recorded in the provenance.
+        problem: The problem to approximate a front for.
         algorithms: Optimizers to pool.
         population_size: Population each runs at, before it is resolved to one
             the reference-vector methods realise.
@@ -234,9 +232,9 @@ def generate_reference_front(
     if not seeds:
         raise ValueError("At least one seed is needed to build a front.")
 
-    realised = nearest_lattice_size(population_size, getattr(family, "n_objectives", 3))
-    desdeo_problem = as_desdeo_problem(family)
-    config = EMOConfig(engine="desdeo", population_size=realised)
+    realised = nearest_lattice_size(population_size, problem.n_objectives)
+    desdeo_problem = as_desdeo_problem(problem)
+    config = EMOConfig(population_size=realised)
 
     # Read the variable symbols off the problem: a real one names them after
     # what they are, not x_1..x_n. Objectives are already canonical by the time
@@ -247,7 +245,7 @@ def generate_reference_front(
     pooled_objectives, pooled_variables = [], []
     for algorithm in algorithms:
         for seed in seeds:
-            population = cold_latin_hypercube(realised, family.n, seed=seed)
+            population = cold_latin_hypercube(realised, problem.n, seed=seed)
             record, _ = run_emo(
                 desdeo_problem, population, config, generations, seed, algorithm=algorithm
             )
@@ -263,16 +261,14 @@ def generate_reference_front(
     # would be wrong. Problems stated without constraints report no violation
     # and pass through unchanged.
     pooled = len(all_objectives)
-    violations = getattr(family, "violations", None)
-    if violations is not None:
-        feasible = violations(all_variables) == 0.0
-        if not feasible.any():
-            raise ValueError(
-                f"Every pooled solution for {problem} breaks a constraint, so there is no "
-                "front to store. The optimizer never reached the feasible region."
-            )
-        all_objectives = all_objectives[feasible]
-        all_variables = all_variables[feasible]
+    feasible = problem.violations(all_variables) == 0.0
+    if not feasible.any():
+        raise ValueError(
+            f"Every pooled solution for {problem.name} breaks a constraint, so there is no "
+            "front to store. The optimizer never reached the feasible region."
+        )
+    all_objectives = all_objectives[feasible]
+    all_variables = all_variables[feasible]
 
     keep = non_dominated_indices(all_objectives)
     objectives = all_objectives[keep]
@@ -281,8 +277,8 @@ def generate_reference_front(
         objectives=objectives,
         variables=variables,
         provenance={
-            "problem": problem,
-            "instance": family.instance_key,
+            "problem": problem.name,
+            "instance": problem.instance_key,
             "algorithms": list(algorithms),
             "seeds": list(seeds),
             "population_size": realised,

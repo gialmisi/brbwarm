@@ -12,16 +12,12 @@ from brbwarm.prior import (
     walk_population,
     warm_start,
 )
-from brbwarm.problem.registry import family_for
-
-
-class _Cell:
-    n, k, lam, epsilon = 7, 7, 0.0, 0.0
+from brbwarm.problem.registry import problem
 
 
 @pytest.fixture(scope="module")
 def carsidec():
-    return family_for("carsidec", _Cell())
+    return problem("carsidec")
 
 
 def _rule_base(family, seed, count=150):
