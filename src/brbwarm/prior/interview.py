@@ -33,11 +33,6 @@ Ballpark
 Repair
     When a design fails, what do you change first? And second?
     The order in which variables are trusted to restore feasibility.
-Worst designs
-    Which designs were the worst you built, poor on everything at once?
-    The attempts that most of the others beat on every output, each as one
-    rule naming every variable's level and every output's band. A report of
-    what happened, the same whatever the engineer wanted. Off by default.
 Surprises
     Which combinations of two settings behaved differently from what the
     single effects would suggest? Which combinations failed, or cannot be
@@ -107,15 +102,6 @@ class Surprise:
     support: int
 
 
-@dataclass(frozen=True)
-class WorstDesign:
-    """One attempt the engineer remembers as poor on everything: its level words and its bands."""
-
-    levels: tuple[int, ...]
-    bands: tuple[int, ...]
-    beaten_by: int
-
-
 class InterviewEngineer:
     """The engineer's answers, simulated from a design history.
 
@@ -135,7 +121,6 @@ class InterviewEngineer:
         ballpark: ``"centre"`` asks one band per output and lets the stated
             direction order the levels; ``"levels"`` asks one band per
             variable and level.
-        worst: How many of their worst designs the engineer names, from zero.
         bluffing: Answer the same questions at random: the same claims in the
             same places, with directions, frequency words and bands drawn by
             chance. The control for the form of the knowledge. Counts and
@@ -157,7 +142,6 @@ class InterviewEngineer:
         share: float = 0.7,
         scale: str = "tertiles",
         ballpark: str = "centre",
-        worst: int = 0,
         bluffing: bool = False,
         seed: int = 0,
     ) -> None:
@@ -166,8 +150,6 @@ class InterviewEngineer:
             raise ValueError(f"scale must be one of {SCALES}, got {scale!r}.")
         if ballpark not in BALLPARKS:
             raise ValueError(f"ballpark must be one of {BALLPARKS}, got {ballpark!r}.")
-        if worst < 0:
-            raise ValueError(f"worst must be non-negative, got {worst}.")
         x = np.asarray(history, dtype=float)
         y = np.asarray(measured, dtype=float)
         if x.ndim != 2 or y.ndim != 2 or len(x) != len(y):
@@ -323,40 +305,6 @@ class InterviewEngineer:
                 for s in self.surprises
             )
 
-        # Worst designs: the attempts beaten on every objective by the most
-        # others. Failure is not an objective here; a design can be poor and
-        # feasible, and the band it gets for failure says which it was.
-        objectives = y[:, : self.m - 1]
-        beaten_by = np.array(
-            [
-                int(
-                    (
-                        np.all(objectives <= objectives[j], axis=1)
-                        & np.any(objectives < objectives[j], axis=1)
-                    ).sum()
-                )
-                for j in range(len(objectives))
-            ]
-        )
-        self.worst: tuple[WorstDesign, ...] = tuple(
-            WorstDesign(
-                tuple(int(v) for v in levels[j]),
-                tuple(int(b) for b in bands[j]),
-                int(beaten_by[j]),
-            )
-            for j in np.argsort(-beaten_by, kind="stable")[:worst]
-            if beaten_by[j] > 0
-        )
-        if bluffing:
-            self.worst = tuple(
-                WorstDesign(
-                    tuple(int(v) for v in np.asarray(chance.integers(0, 3, size=self.n))),
-                    tuple(int(b) for b in np.asarray(chance.integers(0, 3, size=self.m))),
-                    w.beaten_by,
-                )
-                for w in self.worst
-            )
-
     @property
     def claimed(self) -> int:
         """Return how many single effects the engineer stated."""
@@ -379,13 +327,6 @@ class InterviewEngineer:
                 for o in surprise.mentioned
             )
             out.append(f"When x_{i + 1} is {WORDS[a]} and x_{k + 1} is {WORDS[b]}: {said}.")
-        for design in self.worst:
-            where = ", ".join(f"x_{i + 1} {WORDS[level]}" for i, level in enumerate(design.levels))
-            what = ", ".join(
-                f"{'failure' if o == self.m - 1 else f'f_{o + 1}'} {BANDS[band]}"
-                for o, band in enumerate(design.bands)
-            )
-            out.append(f"A poor design: {where}; {what}.")
         out.append(f"{self.failures} of {self.attempts} attempts failed.")
         return out
 
@@ -396,15 +337,14 @@ class InterviewRuleBase:
     A single-effect rule says: when ``x_i`` is at a level, each output the
     engineer spoke about lands in the band they named, with the belief of the
     frequency word. A surprise says the same for two conditions at once, and
-    names only the outputs that surprised. A worst design names every variable
-    and every output. Outside the explored ranges, belief fades to ignorance,
-    so the rule base knows where its author stops knowing.
+    names only the outputs that surprised. Outside the explored ranges, belief
+    fades to ignorance, so the rule base knows where its author stops knowing.
 
     Args:
         engineer: The answers.
         spread: Width of a level's membership, in levels.
         specificity: Weight of a two-condition rule against a one-condition
-            one. A rule naming every variable weighs that many times one.
+            one.
     """
 
     def __init__(
@@ -437,13 +377,6 @@ class InterviewRuleBase:
                 belief[o, surprise.bands[o]] = mass
             antecedents.append(dict(zip(surprise.variables, surprise.levels, strict=True)))
             thetas.append(float(specificity))
-            beliefs.append(belief)
-        for design in engineer.worst:
-            belief = np.zeros((self.n_outputs, 3))
-            for o, band in enumerate(design.bands):
-                belief[o, band] = FREQUENCY["always"]
-            antecedents.append(dict(enumerate(design.levels)))
-            thetas.append(float(self.n_variables))
             beliefs.append(belief)
         self.antecedents = antecedents
         self.theta = np.array(thetas)

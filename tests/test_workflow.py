@@ -65,3 +65,5 @@ def test_the_workflow_plans_one_job_per_cell_and_a_report(tmp_path):
             counts[parts[0]] = int(parts[1])
     assert counts.get("cell") == cells
     assert counts.get("report") == 1
+    exhibits = yaml.safe_load((REPO / "config" / "exhibits.yaml").read_text(encoding="utf-8"))
+    assert counts.get("transcript") == len(exhibits["transcripts"])

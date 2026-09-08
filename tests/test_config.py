@@ -28,7 +28,6 @@ def test_a_sweep_loads_from_yaml(tmp_path):
 def test_the_engineer_defaults_are_the_interview_the_paper_reports():
     engineer = EngineerConfig()
     assert engineer.ballpark == "centre"
-    assert engineer.worst == 0
     assert engineer.hedge == 0.0
 
 

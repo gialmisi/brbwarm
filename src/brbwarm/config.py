@@ -28,7 +28,6 @@ class EngineerConfig(BaseModel):
     Attributes:
         history: How many past attempts the engineer remembers.
         surprises: How many two-condition statements the interview asks for at most.
-        worst: How many of their worst designs the engineer names.
         ballpark: Whether the ballpark question asks one band per output
             (``centre``) or one per variable and level (``levels``).
         delta: Half-width of the walk's local reading of directions, per variable.
@@ -40,7 +39,6 @@ class EngineerConfig(BaseModel):
 
     history: int = Field(default=100, gt=0)
     surprises: int = Field(default=5, ge=0)
-    worst: int = Field(default=0, ge=0)
     ballpark: Literal["centre", "levels"] = "centre"
     delta: float = Field(default=0.15, gt=0.0, le=1.0)
     weights: Literal["lattice", "random"] = "lattice"

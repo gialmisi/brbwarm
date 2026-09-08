@@ -131,6 +131,22 @@ uv run brbwarm explain --config config/paper.yaml --problem mcwb_tbeam --seed 1 
     --out results/paper/explain_tbeam.md
 ```
 
+**Transcript.** The interview behind one repetition, and the rules it
+became, written out as a table. `config/exhibits.yaml` lists the transcripts
+the paper includes, and the workflow generates them beside the report from
+the same seeds as the sweep. The same command runs by hand:
+
+```sh
+uv run brbwarm transcript --config config/paper.yaml --problem mcwb_tbeam --seed 1 \
+    --variables "weld height,weld length,beam height,beam thickness" \
+    --outputs cost,deflection --variable-scale 1000 --variable-unit mm \
+    --output-scale 1,1000 --output-unit ",mm" \
+    --out results/paper/transcript/mcwb_tbeam_seed1.tex
+```
+
+Pass `--format markdown` to read it in the terminal, and `--bluffing` for
+the same questionnaire answered at random.
+
 ## The interview
 
 The questions, and what each yields, are listed in the docstring of

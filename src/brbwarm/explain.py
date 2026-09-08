@@ -35,10 +35,10 @@ from brbwarm.config import EMOConfig, EngineerConfig
 from brbwarm.glue.emo import nearest_lattice_size, run_emo
 from brbwarm.glue.problem_adapter import as_desdeo_problem
 from brbwarm.prior.combine import spearman_columns
-from brbwarm.prior.history import design_history
 from brbwarm.prior.interview import BANDS, WORDS, InterviewEngineer, InterviewRuleBase, level_of
 from brbwarm.prior.walk import warm_start
 from brbwarm.problem.boxed import BoxedProblem
+from brbwarm.transcript import interview
 
 # Verdicts on a stated effect among the final designs.
 HELD, REVERSED, VANISHED = "held", "reversed", "vanished"
@@ -344,21 +344,15 @@ def explain(
     settings = engineer or EngineerConfig()
     realised = nearest_lattice_size(population, problem.n_objectives)
     generator = np.random.default_rng(base_seed + population_seed_offset + seed)
-    history_seed, engineer_seed, walk_seed, _ = (int(v) for v in generator.integers(2**32, size=4))
-    past = design_history(problem, settings.history, history_seed)
-    measured = np.column_stack(
-        [np.asarray(problem.evaluate(past)), np.asarray(problem.violations(past))]
-    )
-    who = InterviewEngineer(
-        past,
-        measured,
-        budget=settings.surprises,
-        worst=settings.worst,
-        ballpark=settings.ballpark,
+    _, _, walk_seed, _ = (int(v) for v in generator.integers(2**32, size=4))
+    who, rule_base = interview(
+        problem,
+        seed,
+        engineer=settings,
         bluffing=bluffing,
-        seed=engineer_seed,
+        population_seed_offset=population_seed_offset,
+        base_seed=base_seed,
     )
-    rule_base = InterviewRuleBase(who)
     seeds = warm_start(
         rule_base, realised, walk_seed, delta=settings.delta, weights=settings.weights
     )

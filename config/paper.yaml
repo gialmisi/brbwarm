@@ -30,7 +30,6 @@ arms: [cold, interview, bluffing]
 engineer:
   history: 100
   surprises: 5
-  worst: 0
   ballpark: centre
   delta: 0.15
   weights: lattice

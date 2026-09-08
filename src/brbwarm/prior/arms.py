@@ -38,7 +38,6 @@ def initial_population(
     *,
     history: int = 100,
     surprises: int = 5,
-    worst: int = 0,
     ballpark: str = "centre",
     delta: float = 0.15,
     hedge: float = 0.0,
@@ -53,7 +52,6 @@ def initial_population(
         seed: One seed for everything the arm draws.
         history: How many attempts the engineer remembers.
         surprises: How many two-condition statements the interview asks for.
-        worst: How many worst designs the interview asks for.
         ballpark: Which ballpark form the interview uses.
         delta: Half-width of the walk's local reading of directions.
         hedge: Share of a warm population drawn cold instead of walked, in
@@ -97,7 +95,6 @@ def initial_population(
         past,
         measured,
         budget=surprises,
-        worst=worst,
         ballpark=ballpark,
         bluffing=arm == BLUFFING,
         seed=engineer_seed,

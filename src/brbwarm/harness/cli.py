@@ -11,6 +11,8 @@ in part and its report regenerated from the stored results:
   figure per optimizer and population.
 * ``explain`` reruns one cell for the interview arm and reads its final
   population back to the engineer through their own rule base.
+* ``transcript`` writes out one repetition's interview and the rules it
+  became, as a table the paper includes.
 """
 
 import argparse
@@ -169,6 +171,57 @@ def explain(args: argparse.Namespace) -> int:
     return 0
 
 
+def transcript(args: argparse.Namespace) -> int:
+    """Write one repetition's interview and rules as a table.
+
+    Args:
+        args: The configuration, the problem, the seed, the format, and how to
+            name and scale the variables and objectives for display.
+
+    Returns:
+        A process exit status.
+    """
+    from brbwarm.transcript import interview, render
+    from brbwarm.transcript import transcript as write_out
+
+    config = SweepConfig.from_yaml(args.config)
+    target = problem(args.problem)
+    who, rule_base = interview(
+        target,
+        args.seed,
+        engineer=config.engineer,
+        bluffing=args.bluffing,
+        population_seed_offset=config.population_seed_offset,
+        base_seed=config.base_seed,
+    )
+    record = write_out(
+        who,
+        rule_base,
+        target,
+        variables=args.variables.split(",") if args.variables else None,
+        outputs=args.outputs.split(",") if args.outputs else None,
+        variable_scale=args.variable_scale,
+        variable_unit=args.variable_unit,
+        output_scale=[float(v) for v in args.output_scale.split(",")]
+        if args.output_scale
+        else None,
+        output_unit=args.output_unit.split(",") if args.output_unit else None,
+    )
+    whose = "the same interview answered at random" if args.bluffing else "the interview"
+    text = render(
+        record,
+        fmt=args.format,
+        title=args.title
+        or f"Seed {args.seed} of {args.problem}: {whose}, and the rules it became.",
+        label=f"tab:transcript-{args.problem}-{args.seed}" + ("-bluffing" if args.bluffing else ""),
+    )
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    print(out)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Return the top-level argument parser.
 
@@ -243,6 +296,40 @@ def build_parser() -> argparse.ArgumentParser:
         "--variable-unit", default="", help="Unit label after scaled variables."
     )
     explain_parser.set_defaults(handler=explain)
+
+    transcript_parser = subparsers.add_parser(
+        "transcript", help="Write one repetition's interview and rules as a table."
+    )
+    transcript_parser.add_argument(
+        "--config", required=True, type=Path, help="The sweep's settings."
+    )
+    transcript_parser.add_argument("--problem", required=True, choices=available_problems())
+    transcript_parser.add_argument("--seed", required=True, type=int, help="The repetition seed.")
+    transcript_parser.add_argument("--out", required=True, type=Path, help="File to write.")
+    transcript_parser.add_argument("--format", default="latex", choices=("latex", "markdown"))
+    transcript_parser.add_argument(
+        "--bluffing", action="store_true", help="The bluffer's answers instead of the engineer's."
+    )
+    transcript_parser.add_argument(
+        "--variables", default=None, help="Comma-separated names for the variables, in order."
+    )
+    transcript_parser.add_argument(
+        "--outputs", default=None, help="Comma-separated names for the objectives, in order."
+    )
+    transcript_parser.add_argument(
+        "--variable-scale", type=float, default=1.0, help="Factor applied to variables for display."
+    )
+    transcript_parser.add_argument(
+        "--variable-unit", default="", help="Unit label after scaled variables."
+    )
+    transcript_parser.add_argument(
+        "--output-scale", default=None, help="Comma-separated factor per objective for display."
+    )
+    transcript_parser.add_argument(
+        "--output-unit", default=None, help="Comma-separated unit label per objective."
+    )
+    transcript_parser.add_argument("--title", default=None, help="Caption or heading.")
+    transcript_parser.set_defaults(handler=transcript)
     return parser
 
 

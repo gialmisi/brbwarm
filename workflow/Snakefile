@@ -6,6 +6,7 @@ optimizer's random stream and differ only in their initial population.
 
     config/paper.yaml -> results/<sweep>/<algorithm>_p<population>/<problem>.json
                       -> results/<sweep>/report/tables.md and figures
+    config/exhibits.yaml -> results/<sweep>/transcript/<problem>_seed<seed>.tex
 
 Rules carry no logic: each shells out to one `brbwarm` subcommand. Results
 are not under version control; the stored fronts under data/ are.
@@ -35,16 +36,25 @@ RESOLVED.write_text(
 
 CELL = str(RESULTS / "{algorithm}_p{population}" / "{problem}.json")
 
+# The worked exhibits: one interview transcript per configured problem and seed.
+EXHIBITS = yaml.safe_load(Path("config/exhibits.yaml").read_text(encoding="utf-8"))
+TRANSCRIPTS = {
+    (entry["problem"], int(entry["seed"])): entry for entry in EXHIBITS.get("transcripts", [])
+}
+TRANSCRIPT = str(RESULTS / "transcript" / "{problem}_seed{seed}.tex")
+
 
 wildcard_constraints:
     algorithm="|".join(SWEEP.algorithms),
     population="|".join(str(size) for size in SWEEP.populations),
     problem="|".join(SWEEP.problems),
+    seed="|".join(str(seed) for seed in SWEEP.seeds),
 
 
 rule all:
     input:
         RESULTS / "report" / "tables.md",
+        [TRANSCRIPT.format(problem=problem, seed=seed) for problem, seed in TRANSCRIPTS],
 
 
 rule cell:
@@ -85,3 +95,41 @@ rule report:
         "envs/brbwarm.yaml"
     shell:
         "brbwarm report --results {params.results} --out {params.report} --arms {params.arms}"
+
+
+def _transcript_option(flag, key):
+    """Return one command line option for a transcript, or nothing when unset."""
+
+    def option(wildcards):
+        value = TRANSCRIPTS[(wildcards.problem, int(wildcards.seed))].get(key)
+        return f' --{flag} "{value}"' if value not in (None, "") else ""
+
+    return option
+
+
+rule transcript:
+    """One repetition's interview and the rules it became, as a LaTeX table."""
+    input:
+        config=str(RESOLVED),
+        exhibits="config/exhibits.yaml",
+    output:
+        TRANSCRIPT,
+    params:
+        variables=_transcript_option("variables", "variables"),
+        outputs=_transcript_option("outputs", "outputs"),
+        variable_scale=_transcript_option("variable-scale", "variable_scale"),
+        variable_unit=_transcript_option("variable-unit", "variable_unit"),
+        output_scale=_transcript_option("output-scale", "output_scale"),
+        output_unit=_transcript_option("output-unit", "output_unit"),
+        title=_transcript_option("title", "title"),
+    conda:
+        "envs/brbwarm.yaml"
+    shell:
+        "brbwarm transcript"
+        " --config {input.config}"
+        " --problem {wildcards.problem}"
+        " --seed {wildcards.seed}"
+        " --out {output}"
+        "{params.variables}{params.outputs}"
+        "{params.variable_scale}{params.variable_unit}"
+        "{params.output_scale}{params.output_unit}{params.title}"

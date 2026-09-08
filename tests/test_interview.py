@@ -8,7 +8,6 @@ from brbwarm.prior.interview import (
     FREQUENCY,
     InterviewEngineer,
     InterviewRuleBase,
-    WorstDesign,
     level_of,
 )
 
@@ -217,34 +216,6 @@ def test_the_two_ballpark_forms_answer_differently_but_agree_on_direction():
         InterviewEngineer(x, y, ballpark="guess")
 
 
-def test_worst_designs_are_off_by_default_and_are_the_most_beaten(engineer):
-    assert engineer.worst == ()
-    x, y = synthetic()
-    who = InterviewEngineer(x, y, worst=3)
-    assert len(who.worst) == 3
-    assert all(isinstance(design, WorstDesign) for design in who.worst)
-    beaten = [design.beaten_by for design in who.worst]
-    assert beaten == sorted(beaten, reverse=True)
-    # Beaten on both objectives by most others: high f1 (x1 high) and high f2 (x2 low).
-    for design in who.worst:
-        assert len(design.levels) == 3 and len(design.bands) == 3
-        assert design.bands[0] == 2 and design.bands[1] == 2
-    with pytest.raises(ValueError, match="worst must be"):
-        InterviewEngineer(x, y, worst=-1)
-
-
-def test_worst_designs_become_full_antecedent_rules_that_weigh_more():
-    x, y = synthetic()
-    plain = InterviewRuleBase(InterviewEngineer(x, y, worst=0))
-    with_worst = InterviewRuleBase(InterviewEngineer(x, y, worst=2))
-    assert with_worst.n_rules == plain.n_rules + 2
-    for antecedent, theta in list(zip(with_worst.antecedents, with_worst.theta, strict=True))[-2:]:
-        assert len(antecedent) == 3
-        assert theta == 3.0
-    said = with_worst.sentences()[-1]
-    assert said.startswith("If x_1 is") and " and x_3 is " in said
-
-
 def test_the_engineer_keeps_no_copy_of_the_history(engineer):
     """Nothing but coarse answers survives the interview, so nothing raw can reach a rule."""
     x, _ = synthetic()
@@ -256,15 +227,14 @@ def test_the_engineer_keeps_no_copy_of_the_history(engineer):
 
 def test_a_bluffing_engineer_makes_the_same_claims_about_nothing():
     x, y = synthetic()
-    honest = InterviewEngineer(x, y, worst=2)
-    liar = InterviewEngineer(x, y, worst=2, bluffing=True, seed=1)
-    other = InterviewEngineer(x, y, worst=2, bluffing=True, seed=2)
+    honest = InterviewEngineer(x, y)
+    liar = InterviewEngineer(x, y, bluffing=True, seed=1)
+    other = InterviewEngineer(x, y, bluffing=True, seed=2)
     assert liar.bluffing and not honest.bluffing
-    # Claims in the same places, and as many surprises and worst designs.
+    # Claims in the same places, and as many surprises.
     assert np.array_equal(liar.sign != 0, honest.sign != 0)
     assert np.array_equal(liar.ballpark >= 0, honest.ballpark >= 0)
     assert len(liar.surprises) == len(honest.surprises)
-    assert len(liar.worst) == len(honest.worst)
     assert liar.attempts == honest.attempts and liar.failures == honest.failures
     assert np.array_equal(liar.explored, honest.explored)
     # Different content, and different between two bluffers.
@@ -279,8 +249,10 @@ def test_a_bluffing_engineer_makes_the_same_claims_about_nothing():
     assert len(liar.sentences()) == len(honest.sentences())
 
 
-def test_the_answers_read_as_sentences_including_worst_designs():
+def test_the_answers_read_as_sentences():
     x, y = synthetic()
-    who = InterviewEngineer(x, y, worst=1)
+    who = InterviewEngineer(x, y)
     said = who.sentences()
-    assert any(s.startswith("A poor design: x_1") for s in said)
+    assert any(s.startswith("Raising x_1 moves f_1 up") for s in said)
+    assert any(s.startswith("When x_") for s in said)
+    assert said[-1].endswith("attempts failed.")
