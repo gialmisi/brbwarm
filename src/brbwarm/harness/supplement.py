@@ -153,6 +153,42 @@ def _fronts(config: SweepConfig, front_directory: Path | None) -> list[str]:
     return lines
 
 
+def _head_starts(results: dict[tuple[str, int], dict[str, Any]], arm: str) -> list[str]:
+    """Return the median head start and caught-up share of *arm* over cold, per indicator."""
+    keys = ("igd", "hv", "epsilon")
+    lines = [
+        "| optimizer, population | "
+        + " | ".join(f"head start ({k})" for k in keys)
+        + " | "
+        + " | ".join(f"caught up ({k})" for k in keys)
+        + " |",
+        "|---|" + "---|" * (2 * len(keys)),
+    ]
+    for (algorithm, population), problems in results.items():
+        heads, caught = [], []
+        for key in keys:
+            per_problem = [
+                np.median([h for h in record[arm][f"head_{key}"] if h] or [np.nan])
+                for record in problems.values()
+                if arm in record
+            ]
+            heads.append(float(np.nanmedian(per_problem)) if per_problem else float("nan"))
+            shares = [
+                np.mean([c is not None for c in record[arm][f"catch_{key}"]])
+                for record in problems.values()
+                if arm in record
+            ]
+            caught.append(float(np.mean(shares)) if shares else float("nan"))
+        lines.append(
+            f"| {_label(ALGORITHM_LABELS, algorithm)}, {population} | "
+            + " | ".join(f"{h:.0f}" for h in heads)
+            + " | "
+            + " | ".join(f"{c:.0%}" for c in caught)
+            + " |"
+        )
+    return lines
+
+
 def _fallbacks(results: dict[tuple[str, int], dict[str, Any]], arms: list[str]) -> list[str]:
     """Return, per warm arm, how many repetitions fell back to a cold draw, per problem."""
     warm = [arm for arm in arms if arm != "cold"]
@@ -346,6 +382,14 @@ def build_supplement(
             "",
         ]
     lines += [
+        "## Head start and catch-up per indicator",
+        "",
+        f"Median over problems of the median head start of the {config.arms[1]} arm over "
+        "the cold start, in generations, and the share of seeds in which the cold start "
+        "caught up within the budget, read on each indicator.",
+        "",
+        *_head_starts(results, config.arms[1]),
+        "",
         "## Final IGD per problem",
         "",
         "Median and interquartile range over seeds of the final IGD, which shows the "

@@ -55,7 +55,7 @@ def test_the_table_counts_wins_per_configuration_and_names_the_optimizers(result
     assert nsga3.split(" & ")[1:4] == ["1/0", "1/0", "1/0"]
     assert ibea.split(" & ")[1:4] == ["1/1", "1/1", "1/1"]
     # Head start and caught-up share read off the first comparison.
-    assert nsga3.removesuffix(r" \\").split(" & ")[-2:] == ["3", "0.25"]
+    assert nsga3.removesuffix(r" \\").split(" & ")[-2:] == ["3", r"25\%"]
 
 
 def test_the_figure_draws_one_panel_per_problem_with_marks(results, tmp_path):

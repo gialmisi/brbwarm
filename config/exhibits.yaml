@@ -6,7 +6,7 @@
 # interview and the rules it became, with the model's symbols named and
 # scaled for reading.
 table:
-  caption: "Wins/losses:\\ numbers of problems, out of twelve, on which one arm is significantly better/worse than another on IGD, hypervolume (HV), and additive epsilon, per optimizer and population size (paired Wilcoxon signed-rank test over twenty seeds on the final population, $p < 0.05$). Head start: median generation at which the cold start reaches the IGD of the interview arm's first generation. Caught up: share of seeds in which the cold start is no worse than the interview arm on IGD within the budget."
+  caption: "Wins/losses:\\ numbers of problems, out of twelve, on which one arm is significantly better/worse than another on IGD, hypervolume (HV), and additive epsilon (paired Wilcoxon signed-rank test over twenty seeds on the final population, $p < 0.05$). Head start: median generation at which the cold start reaches the interview arm's first-generation IGD. Caught up: share of seeds in which the cold start is no worse than the interview arm on IGD within the budget."
   label: tab:wins
 
 figures:
