@@ -65,6 +65,20 @@ WORDS = ("low", "typical", "high")
 # How often a statement holds, as belief mass.
 FREQUENCY = {"always": 1.0, "usually": 0.7, "sometimes": 0.4}
 
+# How the simulated engineer picks a frequency word: the rank correlation
+# from which an effect is said to hold always, and from which usually;
+# below the second it is sometimes.
+WORD_THRESHOLDS = {"always": 0.6, "usually": 0.35}
+
+# How much less each variable after the first in the repair order is trusted.
+REPAIR_DISCOUNT = 0.85
+
+# A combination is spoken of as failing when at least this share of its
+# attempts failed, and a surprise seen at least this often carries the mass
+# of always rather than usually.
+SURPRISE_FAILED = 0.9
+SURPRISE_OFTEN = 10
+
 # The engineer's bands for an output, as positions on its observed range.
 BANDS = ("low", "middling", "high")
 
@@ -84,9 +98,9 @@ def level_of(values: np.ndarray, lower: float = 0.0, upper: float = 1.0) -> np.n
 
 def _frequency_word(consistency: float) -> str:
     """Turn how consistently an effect held into one of three words."""
-    if consistency >= 0.6:
+    if consistency >= WORD_THRESHOLDS["always"]:
         return "always"
-    if consistency >= 0.35:
+    if consistency >= WORD_THRESHOLDS["usually"]:
         return "usually"
     return "sometimes"
 
@@ -212,7 +226,9 @@ class InterviewEngineer:
             claimed = chance.permutation(claimed)
         self.repair_order = tuple(int(i) for i in claimed[np.argsort(-np.abs(rho[claimed, -1]))])
         for rank, i in enumerate(self.repair_order):
-            self.frequency[i, -1] = max(self.frequency[i, -1] * 0.85**rank, FREQUENCY["sometimes"])
+            self.frequency[i, -1] = max(
+                self.frequency[i, -1] * REPAIR_DISCOUNT**rank, FREQUENCY["sometimes"]
+            )
 
         # Ballpark: where each output mostly landed. In the short form one
         # band per output, over every attempt, and the stated direction places
@@ -271,12 +287,14 @@ class InterviewEngineer:
                         o for o in range(self.m) if gap[o] >= 1.0 and agreement[o] >= share
                     ]
                     failed = float((y[rows, -1] > 0.0).mean())
-                    if failed >= 0.9 and (self.m - 1) not in mentioned:
+                    if failed >= SURPRISE_FAILED and (self.m - 1) not in mentioned:
                         mentioned.append(self.m - 1)
                         modal[self.m - 1] = 2
                     if not mentioned:
                         continue
-                    score = (float(gap.max()) + (2.0 if failed >= 0.9 else 0.0)) * min(count, 10)
+                    score = (float(gap.max()) + (2.0 if failed >= SURPRISE_FAILED else 0.0)) * min(
+                        count, SURPRISE_OFTEN
+                    )
                     candidates.append(
                         (
                             score,
@@ -372,7 +390,9 @@ class InterviewRuleBase:
                     beliefs.append(belief)
         for surprise in engineer.surprises:
             belief = np.zeros((self.n_outputs, 3))
-            mass = FREQUENCY["always"] if surprise.support >= 10 else FREQUENCY["usually"]
+            mass = (
+                FREQUENCY["always"] if surprise.support >= SURPRISE_OFTEN else FREQUENCY["usually"]
+            )
             for o in surprise.mentioned:
                 belief[o, surprise.bands[o]] = mass
             antecedents.append(dict(zip(surprise.variables, surprise.levels, strict=True)))

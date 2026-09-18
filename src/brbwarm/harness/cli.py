@@ -13,6 +13,10 @@ in part and its report regenerated from the stored results:
   population back to the engineer through their own rule base.
 * ``transcript`` writes out one repetition's interview and the rules it
   became, as a table the paper includes.
+* ``table`` and ``figure`` draw the paper's wins table and one trajectory
+  figure from a sweep's results.
+* ``supplement`` assembles the supplementary material as Markdown from the
+  results, the report's figures and the configured exhibits.
 """
 
 import argparse
@@ -126,6 +130,104 @@ def report(args: argparse.Namespace) -> int:
     print(write_tables(results, pairs, out / "tables.md"))
     for path in plot_trajectories(results, out, arms):
         print(path)
+    return 0
+
+
+def table(args: argparse.Namespace) -> int:
+    """Write the wins table as LaTeX.
+
+    Args:
+        args: The results directory, the file to write, the arms, the
+            reference arm, the caption and the label.
+
+    Returns:
+        A process exit status.
+    """
+    from brbwarm.harness.exhibits import wins_table_latex
+    from brbwarm.harness.report import load_results
+
+    results = load_results(Path(args.results))
+    if not results:
+        raise ValueError(f"No result files found in {args.results}.")
+    text = wins_table_latex(
+        results,
+        args.arms.split(","),
+        against=args.against,
+        caption=args.caption,
+        label=args.label,
+    )
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    print(out)
+    return 0
+
+
+def figure(args: argparse.Namespace) -> int:
+    """Draw one indicator at one optimizer and population, one panel per problem.
+
+    Args:
+        args: The results directory, the file to write, the configuration
+            and indicator, the arms and the reference arm.
+
+    Returns:
+        A process exit status.
+    """
+    from brbwarm.harness.exhibits import trajectory_figure
+    from brbwarm.harness.report import load_results
+
+    results = load_results(Path(args.results))
+    algorithms = args.algorithm.split(",")
+    for algorithm in algorithms:
+        if (algorithm, args.population) not in results:
+            raise ValueError(
+                f"No results for {algorithm} at population {args.population} in {args.results}."
+            )
+    print(
+        trajectory_figure(
+            results,
+            algorithms,
+            args.population,
+            args.indicator,
+            args.arms.split(","),
+            Path(args.out),
+            against=args.against,
+            columns=args.columns,
+        )
+    )
+    return 0
+
+
+def supplement(args: argparse.Namespace) -> int:
+    """Assemble the supplementary material as Markdown.
+
+    Args:
+        args: The configuration, the exhibits file, the results directory,
+            the file to write, and optionally the report directory, the
+            environment file and the fronts directory.
+
+    Returns:
+        A process exit status.
+    """
+    import yaml
+
+    from brbwarm.harness.supplement import build_supplement
+
+    config = SweepConfig.from_yaml(args.config)
+    exhibits = yaml.safe_load(Path(args.exhibits).read_text(encoding="utf-8")) or {}
+    out = Path(args.out)
+    text = build_supplement(
+        config,
+        exhibits,
+        Path(args.results),
+        out,
+        report_dir=args.report,
+        env_path=args.env,
+        front_directory=args.fronts,
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    print(out)
     return 0
 
 
@@ -273,6 +375,60 @@ def build_parser() -> argparse.ArgumentParser:
         "--against", default="cold", help="The arm every other is compared to."
     )
     report_parser.set_defaults(handler=report)
+
+    table_parser = subparsers.add_parser("table", help="Write the wins table as LaTeX.")
+    table_parser.add_argument("--results", required=True, type=Path)
+    table_parser.add_argument("--out", required=True, type=Path, help="LaTeX file to write.")
+    table_parser.add_argument(
+        "--arms", default="cold,interview,bluffing", help="Comma-separated arms, reference first."
+    )
+    table_parser.add_argument("--against", default="cold", help="The reference arm.")
+    table_parser.add_argument(
+        "--caption", default="Significant wins and losses over the problems.", help="Caption."
+    )
+    table_parser.add_argument("--label", default="tab:wins", help="LaTeX label.")
+    table_parser.set_defaults(handler=table)
+
+    figure_parser = subparsers.add_parser(
+        "figure", help="Draw one indicator at one optimizer and population, per problem."
+    )
+    figure_parser.add_argument("--results", required=True, type=Path)
+    figure_parser.add_argument("--out", required=True, type=Path, help="Figure file to write.")
+    figure_parser.add_argument(
+        "--algorithm",
+        required=True,
+        help="The optimizer, or several comma-separated to share the panels with medians only.",
+    )
+    figure_parser.add_argument("--population", required=True, type=int, help="Population asked.")
+    figure_parser.add_argument("--indicator", default="hv", choices=("igd", "hv", "epsilon"))
+    figure_parser.add_argument(
+        "--arms", default="cold,interview,bluffing", help="Comma-separated arms, in legend order."
+    )
+    figure_parser.add_argument("--against", default="cold", help="The reference arm.")
+    figure_parser.add_argument("--columns", type=int, default=4, help="Panels per row.")
+    figure_parser.set_defaults(handler=figure)
+
+    supplement_parser = subparsers.add_parser(
+        "supplement", help="Assemble the supplementary material as Markdown."
+    )
+    supplement_parser.add_argument(
+        "--config", required=True, type=Path, help="The sweep's settings."
+    )
+    supplement_parser.add_argument(
+        "--exhibits", required=True, type=Path, help="The exhibits configuration."
+    )
+    supplement_parser.add_argument("--results", required=True, type=Path)
+    supplement_parser.add_argument("--out", required=True, type=Path, help="Markdown to write.")
+    supplement_parser.add_argument(
+        "--report", type=Path, default=None, help="Where the report's figures are."
+    )
+    supplement_parser.add_argument(
+        "--env", type=Path, default=None, help="The pinned environment file."
+    )
+    supplement_parser.add_argument(
+        "--fronts", type=Path, default=None, help="Where the stored fronts are."
+    )
+    supplement_parser.set_defaults(handler=supplement)
 
     explain_parser = subparsers.add_parser(
         "explain", help="Read one cell's final population back to the engineer."

@@ -13,23 +13,23 @@ interview answered at random.
 
 ## Design
 
-| Path | Responsibility |
-|---|---|
-| `src/brbwarm/problem/` | DESDEO's engineering test problems, read on the unit cube, and the stored reference fronts they are measured against. |
-| `src/brbwarm/prior/` | The design history the engineer answers from, the interview and its bluffing control, the rule base built from the answers and combined with desdeo-brb's evidential reasoning, the walk that reads a population off it, and the arms. |
-| `src/brbwarm/glue/` | The only place plain numpy arrays become DESDEO `Problem` and population objects, and the one function that runs an optimiser to an evaluation budget. |
-| `src/brbwarm/metrics/` | IGD, hypervolume, additive epsilon and feasible share per generation, and set coverage between two runs per generation. |
-| `src/brbwarm/harness/` | The sweep, the report, seed derivation, provenance, and the command line. |
-| `src/brbwarm/config.py` | The sweep's settings, read from a file. |
+| Path                    | Responsibility                                                                                                                                                                                                                         |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/brbwarm/problem/`  | DESDEO's engineering test problems, read on the unit cube, and the stored reference fronts they are measured against.                                                                                                                  |
+| `src/brbwarm/prior/`    | The design history the engineer answers from, the interview and its bluffing control, the rule base built from the answers and combined with desdeo-brb's evidential reasoning, the walk that reads a population off it, and the arms. |
+| `src/brbwarm/glue/`     | The only place plain numpy arrays become DESDEO `Problem` and population objects, and the one function that runs an optimiser to an evaluation budget.                                                                                 |
+| `src/brbwarm/metrics/`  | IGD, hypervolume, additive epsilon and feasible share per generation, and set coverage between two runs per generation.                                                                                                                |
+| `src/brbwarm/harness/`  | The sweep, the report, seed derivation, provenance, and the command line.                                                                                                                                                              |
+| `src/brbwarm/config.py` | The sweep's settings, read from a file.                                                                                                                                                                                                |
 
 Two invariants the code is built to hold:
 
-* **No solution reaches the rule base.** The engineer's history is drawn from
+- **No solution reaches the rule base.** The engineer's history is drawn from
   the problem without reference to any optimum, the engineer keeps only coarse
   answers from it, and nothing from any optimisation run reaches the rule
   base. The bluffing arm answers the same questions at random and is the
   control for the form of the knowledge against its content.
-* **The initial population is the only manipulated variable.** Population
+- **The initial population is the only manipulated variable.** Population
   size, evaluation budget and every operator setting are identical across
   arms, and every optimiser runs at the population size the reference-vector
   lattice realises for the problem, so equal generations are equal
@@ -129,6 +129,34 @@ uv run brbwarm explain --config config/paper.yaml --problem mcwb_tbeam --seed 1 
     --variables "weld height,weld length,beam height,beam thickness" \
     --outputs cost,deflection --variable-scale 1000 --variable-unit mm \
     --out results/paper/explain_tbeam.md
+```
+
+**Paper artefacts.** The wins table as LaTeX and one trajectory figure per
+configured population and indicator, one panel per problem: for one
+optimizer, medians with interquartile bands and the per-problem outcome in
+the panel titles; for several optimizers, medians only with one line style
+each. Both read the same result files as the report. `config/exhibits.yaml` names the caption and the figures, and
+the workflow writes them under `results/paper/exhibits/`. By hand:
+
+```sh
+uv run brbwarm table --results results/paper --out results/paper/exhibits/wins.tex
+uv run brbwarm figure --results results/paper --algorithm nsga3,nsga2,ibea \
+    --population 105 --indicator hv --out results/paper/exhibits/nsga3-nsga2-ibea_p105_hv.pdf
+```
+
+**Supplement.** The supplementary material as one Markdown document:
+the settings and pinned environment, the reference fronts with their
+hypervolume, the full wins and per-problem tables, the report's trajectory
+figures, the final IGD per problem, the fallbacks to a cold draw, and the
+transcripts and readings of the front listed in `config/exhibits.yaml`. The
+workflow writes it under `results/paper/supplement/` and converts it to PDF
+with pandoc when pandoc is installed; without pandoc the Markdown is the
+deliverable. By hand:
+
+```sh
+uv run brbwarm supplement --config results/paper/resolved_config.yaml \
+    --exhibits config/exhibits.yaml --results results/paper \
+    --env workflow/envs/brbwarm.yaml --out results/paper/supplement/supplement.md
 ```
 
 **Transcript.** The interview behind one repetition, and the rules it

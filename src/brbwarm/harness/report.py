@@ -25,9 +25,11 @@ INDICATORS = {"igd": True, "hv": False, "epsilon": True}
 # Significance level of a win.
 ALPHA = 0.05
 
-# Colours the figures use per arm; anything else gets the fallback.
-COLOURS = {"cold": "#555555", "interview": "#d62728", "bluffing": "#999999"}
-FALLBACK_COLOUR = "#1f77b4"
+# Colours the figures use per arm; anything else gets the fallback. Black,
+# vermillion and sky blue from the Okabe-Ito palette: told apart by people
+# with colour vision deficiency, and by luminance alone when printed in grey.
+COLOURS = {"cold": "#000000", "interview": "#D55E00", "bluffing": "#56B4E9"}
+FALLBACK_COLOUR = "#0072B2"
 
 
 def load_results(directory: Path) -> dict[tuple[str, int], dict[str, Any]]:
@@ -153,6 +155,47 @@ def signs_table(
     return table
 
 
+def tables_markdown(
+    results: dict[tuple[str, int], dict[str, Any]], pairs: list[tuple[str, str]], *, level: int = 1
+) -> str:
+    """Return the wins table and the per-problem signs as Markdown.
+
+    Args:
+        results: What `load_results` returned.
+        pairs: Arm pairs to compare.
+        level: Heading level of the sections.
+
+    Returns:
+        Markdown text.
+    """
+    head = "#" * level
+    lines = [f"{head} Wins and losses over problems", ""]
+    lines.append(
+        "| optimizer | population | comparison | IGD | HV | epsilon | head start | cold caught up |"
+    )
+    lines.append("|---|---|---|---|---|---|---|---|")
+    for row in wins_table(results, pairs):
+        lines.append(
+            f"| {row['algorithm']} | {row['population']} | {row['arm']} vs {row['against']} "
+            f"| {row['igd_wins']}/{row['igd_losses']} | {row['hv_wins']}/{row['hv_losses']} "
+            f"| {row['epsilon_wins']}/{row['epsilon_losses']} | {row['head_start_igd']:.0f} "
+            f"| {row['cold_caught_up_igd']:.2f} |"
+        )
+    for (algorithm, population), problems in results.items():
+        lines += ["", f"{head} Per problem, {algorithm} at population {population}", ""]
+        columns = [f"{arm} vs {other}" for arm, other in pairs]
+        lines.append("| problem | " + " | ".join(columns) + " |")
+        lines.append("|---|" + "---|" * len(columns))
+        for name, signs in signs_table(problems, pairs).items():
+            lines.append(f"| {name} | " + " | ".join(signs[c] for c in columns) + " |")
+    lines += [
+        "",
+        "Wins and losses are significant at five percent by a paired Wilcoxon test over seeds "
+        "on the final value; signs are IGD, hypervolume and epsilon in that order.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def write_tables(
     results: dict[tuple[str, int], dict[str, Any]], pairs: list[tuple[str, str]], path: Path
 ) -> Path:
@@ -166,33 +209,9 @@ def write_tables(
     Returns:
         The path written.
     """
-    lines = ["# Wins and losses over problems", ""]
-    lines.append(
-        "| optimizer | population | comparison | IGD | HV | epsilon | head start | cold caught up |"
-    )
-    lines.append("|---|---|---|---|---|---|---|---|")
-    for row in wins_table(results, pairs):
-        lines.append(
-            f"| {row['algorithm']} | {row['population']} | {row['arm']} vs {row['against']} "
-            f"| {row['igd_wins']}/{row['igd_losses']} | {row['hv_wins']}/{row['hv_losses']} "
-            f"| {row['epsilon_wins']}/{row['epsilon_losses']} | {row['head_start_igd']:.0f} "
-            f"| {row['cold_caught_up_igd']:.2f} |"
-        )
-    for (algorithm, population), problems in results.items():
-        lines += ["", f"# Per problem, {algorithm} at population {population}", ""]
-        columns = [f"{arm} vs {other}" for arm, other in pairs]
-        lines.append("| problem | " + " | ".join(columns) + " |")
-        lines.append("|---|" + "---|" * len(columns))
-        for name, signs in signs_table(problems, pairs).items():
-            lines.append(f"| {name} | " + " | ".join(signs[c] for c in columns) + " |")
-    lines += [
-        "",
-        "Wins and losses are significant at five percent by a paired Wilcoxon test over seeds "
-        "on the final value; signs are IGD, hypervolume and epsilon in that order.",
-    ]
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path.write_text(tables_markdown(results, pairs), encoding="utf-8")
     return path
 
 

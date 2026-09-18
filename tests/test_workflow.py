@@ -67,3 +67,7 @@ def test_the_workflow_plans_one_job_per_cell_and_a_report(tmp_path):
     assert counts.get("report") == 1
     exhibits = yaml.safe_load((REPO / "config" / "exhibits.yaml").read_text(encoding="utf-8"))
     assert counts.get("transcript") == len(exhibits["transcripts"])
+    assert counts.get("paper_table") == 1
+    assert counts.get("paper_figure") == len(exhibits["figures"])
+    assert counts.get("supplement") == 1
+    assert counts.get("supplement_pdf") == (1 if shutil.which("pandoc") else None)

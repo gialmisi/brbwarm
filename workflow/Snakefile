@@ -7,11 +7,15 @@ optimizer's random stream and differ only in their initial population.
     config/paper.yaml -> results/<sweep>/<algorithm>_p<population>/<problem>.json
                       -> results/<sweep>/report/tables.md and figures
     config/exhibits.yaml -> results/<sweep>/transcript/<problem>_seed<seed>.tex
+                         -> results/<sweep>/exhibits/wins.tex
+                         -> results/<sweep>/exhibits/<optimizers>_p<population>_<indicator>.pdf
+                         -> results/<sweep>/supplement/supplement.md (and .pdf when pandoc exists)
 
 Rules carry no logic: each shells out to one `brbwarm` subcommand. Results
 are not under version control; the stored fronts under data/ are.
 """
 
+import shutil
 from pathlib import Path
 
 import yaml
@@ -42,6 +46,28 @@ TRANSCRIPTS = {
     (entry["problem"], int(entry["seed"])): entry for entry in EXHIBITS.get("transcripts", [])
 }
 TRANSCRIPT = str(RESULTS / "transcript" / "{problem}_seed{seed}.tex")
+TABLE = EXHIBITS.get("table", {})
+# A figure's optimizers are comma-separated in the configuration and joined
+# by hyphens in the file name.
+FIGURES = {
+    (
+        entry["algorithms"].replace(",", "-"),
+        int(entry["population"]),
+        entry.get("indicator", "hv"),
+    ): entry
+    for entry in EXHIBITS.get("figures", [])
+}
+FIGURE = str(RESULTS / "exhibits" / "{optimizers}_p{population}_{indicator}.pdf")
+SUPPLEMENT = RESULTS / "supplement" / "supplement.md"
+# The PDF is a convenience, made only when a converter is installed, so that
+# the workflow adds no dependency of its own.
+PANDOC = shutil.which("pandoc")
+CELLS = expand(
+    CELL,
+    algorithm=SWEEP.algorithms,
+    population=SWEEP.populations,
+    problem=SWEEP.problems,
+)
 
 
 wildcard_constraints:
@@ -49,12 +75,17 @@ wildcard_constraints:
     population="|".join(str(size) for size in SWEEP.populations),
     problem="|".join(SWEEP.problems),
     seed="|".join(str(seed) for seed in SWEEP.seeds),
+    indicator="igd|hv|epsilon",
+    optimizers="(?:{0})(?:-(?:{0}))*".format("|".join(SWEEP.algorithms)),
 
 
 rule all:
     input:
         RESULTS / "report" / "tables.md",
+        RESULTS / "exhibits" / "wins.tex",
+        [FIGURE.format(optimizers=o, population=p, indicator=i) for o, p, i in FIGURES],
         [TRANSCRIPT.format(problem=problem, seed=seed) for problem, seed in TRANSCRIPTS],
+        SUPPLEMENT.with_suffix(".pdf") if PANDOC else SUPPLEMENT,
 
 
 rule cell:
@@ -79,12 +110,7 @@ rule cell:
 rule report:
     """The wins table and one figure per optimizer and population."""
     input:
-        expand(
-            CELL,
-            algorithm=SWEEP.algorithms,
-            population=SWEEP.populations,
-            problem=SWEEP.problems,
-        ),
+        CELLS,
     output:
         RESULTS / "report" / "tables.md",
     params:
@@ -95,6 +121,82 @@ rule report:
         "envs/brbwarm.yaml"
     shell:
         "brbwarm report --results {params.results} --out {params.report} --arms {params.arms}"
+
+
+rule paper_table:
+    """The paper's wins table, as LaTeX."""
+    input:
+        CELLS,
+        exhibits="config/exhibits.yaml",
+    output:
+        RESULTS / "exhibits" / "wins.tex",
+    params:
+        results=str(RESULTS),
+        arms=",".join(SWEEP.arms),
+        caption=TABLE.get("caption", "Significant wins and losses over the problems."),
+        label=TABLE.get("label", "tab:wins"),
+    conda:
+        "envs/brbwarm.yaml"
+    shell:
+        "brbwarm table --results {params.results} --out {output}"
+        " --arms {params.arms} --caption {params.caption:q} --label {params.label:q}"
+
+
+rule paper_figure:
+    """One indicator at one optimizer and population, one panel per problem."""
+    input:
+        CELLS,
+        exhibits="config/exhibits.yaml",
+    output:
+        FIGURE,
+    params:
+        results=str(RESULTS),
+        arms=",".join(SWEEP.arms),
+        columns=lambda wildcards: FIGURES[
+            (wildcards.optimizers, int(wildcards.population), wildcards.indicator)
+        ].get("columns", 4),
+        algorithms=lambda wildcards: wildcards.optimizers.replace("-", ","),
+    conda:
+        "envs/brbwarm.yaml"
+    shell:
+        "brbwarm figure --results {params.results} --out {output}"
+        " --algorithm {params.algorithms} --population {wildcards.population}"
+        " --indicator {wildcards.indicator} --arms {params.arms} --columns {params.columns}"
+
+
+rule supplement:
+    """The supplementary material as Markdown: settings, fronts, full tables, figures, exhibits."""
+    input:
+        CELLS,
+        report=RESULTS / "report" / "tables.md",
+        config=str(RESOLVED),
+        exhibits="config/exhibits.yaml",
+    output:
+        SUPPLEMENT,
+    params:
+        results=str(RESULTS),
+        report=str(RESULTS / "report"),
+        env="workflow/envs/brbwarm.yaml",
+    conda:
+        "envs/brbwarm.yaml"
+    shell:
+        "brbwarm supplement --config {input.config} --exhibits {input.exhibits}"
+        " --results {params.results} --report {params.report} --env {params.env}"
+        " --out {output}"
+
+
+rule supplement_pdf:
+    """The supplement as PDF, through pandoc, when pandoc is installed."""
+    input:
+        SUPPLEMENT,
+    output:
+        SUPPLEMENT.with_suffix(".pdf"),
+    params:
+        # Image links in the Markdown are relative to the file itself.
+        resources=str(SUPPLEMENT.parent),
+    shell:
+        "pandoc {input} -o {output} --resource-path {params.resources}"
+        " -V geometry:margin=2cm -V fontsize=10pt"
 
 
 def _transcript_option(flag, key):
