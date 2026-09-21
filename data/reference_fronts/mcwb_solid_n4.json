@@ -4,7 +4,7 @@
     "rvea",
     "nsga2"
   ],
-  "front_points": 4329,
+  "front_points": 3638,
   "generations": 2000,
   "instance": "n4",
   "pooled_feasible": 6006,
