@@ -220,11 +220,15 @@ class InterviewEngineer:
                 self.words[i, o] = spoken[i, o] if bluffing else _frequency_word(abs(rho[i, o]))
                 self.frequency[i, o] = FREQUENCY[self.words[i, o]]
 
-        # Repair: what to change first when a design fails. Trust follows the order.
+        # Repair: what to change first when a design fails. Trust follows the
+        # order: the honest engineer names the variables by how strongly they
+        # bear on failure, the bluffer in a random order.
         claimed = np.flatnonzero(self.sign[:, -1] != 0)
         if bluffing:
-            claimed = chance.permutation(claimed)
-        self.repair_order = tuple(int(i) for i in claimed[np.argsort(-np.abs(rho[claimed, -1]))])
+            ordered = chance.permutation(claimed)
+        else:
+            ordered = claimed[np.argsort(-np.abs(rho[claimed, -1]))]
+        self.repair_order = tuple(int(i) for i in ordered)
         for rank, i in enumerate(self.repair_order):
             self.frequency[i, -1] = max(
                 self.frequency[i, -1] * REPAIR_DISCOUNT**rank, FREQUENCY["sometimes"]

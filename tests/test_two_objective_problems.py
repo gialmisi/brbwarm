@@ -11,10 +11,10 @@ NINE = [
     ("vessel", 4, 3),
     ("hatch", 2, 4),
     ("mcwb_solid", 4, 4),
-    ("mcwb_hollow", 5, 5),
+    ("mcwb_hollow", 5, 6),
     ("mcwb_tbeam", 4, 5),
-    ("mcwb_channel", 6, 7),
-    ("mcwb_tapered", 7, 8),
+    ("mcwb_channel", 6, 6),
+    ("mcwb_tapered", 7, 7),
     ("mcwb_ragsdell", 4, 4),
 ]
 

@@ -31,7 +31,9 @@ from brbwarm.prior.interview import (
     SURPRISE_OFTEN,
     WORD_THRESHOLDS,
     InterviewEngineer,
+    InterviewRuleBase,
 )
+from brbwarm.prior.walk import walk_population
 from brbwarm.problem import reference
 from brbwarm.problem.registry import problem as build_problem
 
@@ -82,6 +84,14 @@ def _settings(config: SweepConfig) -> list[str]:
         f"{engineer.surprises}; ballpark form: {engineer.ballpark}",
         f"- Walk: local reading half-width {engineer.delta}, weightings {engineer.weights}, "
         f"hedge {engineer.hedge}",
+        f"- Rule base: membership width {_default(InterviewRuleBase.__init__, 'spread')} of the "
+        f"level spacing; a two-condition rule weighs "
+        f"{_default(InterviewRuleBase.__init__, 'specificity')} times a one-condition rule; belief "
+        f"fades outside the explored ranges with a width of a quarter of the membership width; a "
+        f"design is expected to fail when its predicted failure position exceeds "
+        f"{_default(InterviewRuleBase.stop, 'threshold')}",
+        f"- Walk: {_default(walk_population, 'steps')} points per line, up to "
+        f"{_default(walk_population, 'attempts')} starts per member",
         f"- Hypervolume reference point: {config.hypervolume_reference} per normalized objective",
         f"- Seed derivation: population seed = {config.base_seed} + "
         f"{config.population_seed_offset} + repetition; run seed = {config.base_seed} + "

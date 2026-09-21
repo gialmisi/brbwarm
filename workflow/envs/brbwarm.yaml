@@ -15,11 +15,10 @@ dependencies:
   - python=3.12
   - pip
   - pip:
-      # industrial-optimization-group/DESDEO @ master, the merge of pull
-      # request 585: RVEA's ideal without a feasible member, evaluation-based
-      # adaptation of its reference vectors, and subscribers that register
-      # themselves.
-      - git+https://github.com/industrial-optimization-group/DESDEO.git@0c16c60f729aba75d2698317df51412db2335603
+      # industrial-optimization-group/DESDEO @ master: the infix parser folding
+      # mixed operator chains from the left, and the welded beam variants
+      # matched to the reference implementation of Kenny, Ray and Singh.
+      - git+https://github.com/industrial-optimization-group/DESDEO.git@7df676c65315c7aa43d8d87211831a486d91d0ca
       # gialmisi/desdeo-brb @ master, v1.0.1
       - git+https://github.com/gialmisi/desdeo-brb.git@79e71031fa8b896d5cce8f9eae254e6e9f5e84b0
       # This repository, so the `brbwarm` entry point the rules call exists.

@@ -237,6 +237,10 @@ def test_a_bluffing_engineer_makes_the_same_claims_about_nothing():
     assert len(liar.surprises) == len(honest.surprises)
     assert liar.attempts == honest.attempts and liar.failures == honest.failures
     assert np.array_equal(liar.explored, honest.explored)
+    # The bluffer names the same repair variables, in an order drawn by chance.
+    assert set(liar.repair_order) == set(honest.repair_order)
+    orders = {InterviewEngineer(x, y, bluffing=True, seed=s).repair_order for s in range(1, 30)}
+    assert len(orders) > 1
     # Different content, and different between two bluffers.
     assert not np.array_equal(liar.sign, honest.sign) or not np.array_equal(
         liar.words, honest.words
