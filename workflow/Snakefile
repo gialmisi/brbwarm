@@ -7,6 +7,8 @@ optimizer's random stream and differ only in their initial population.
     config/paper.yaml -> results/<sweep>/<algorithm>_p<population>/<problem>.json
                       -> results/<sweep>/report/tables.md and figures
     config/exhibits.yaml -> results/<sweep>/transcript/<problem>_seed<seed>.tex
+    config/checks.yaml   -> results/<sweep>/checks/<algorithm>_p<population>/<problem>.json
+                         -> results/<sweep>/checks/report/tables.md
                          -> results/<sweep>/exhibits/wins.tex
                          -> results/<sweep>/exhibits/<optimizers>_p<population>_<indicator>.pdf
                          -> results/<sweep>/supplement/supplement.md (and .pdf when pandoc exists)
@@ -39,6 +41,24 @@ RESOLVED.write_text(
 )
 
 CELL = str(RESULTS / "{algorithm}_p{population}" / "{problem}.json")
+
+# The checks on the simulation, reported in the supplement only: the same
+# sweep with a seeded arm, run into its own directory so the paper's cells
+# stay what they are.
+CHECKS = RESULTS / "checks"
+CHECKS_SWEEP = SweepConfig.from_yaml("config/checks.yaml")
+CHECKS_RESOLVED = (CHECKS / "resolved_config.yaml").resolve()
+CHECKS_RESOLVED.parent.mkdir(parents=True, exist_ok=True)
+CHECKS_RESOLVED.write_text(
+    yaml.safe_dump(CHECKS_SWEEP.model_dump(), sort_keys=True), encoding="utf-8"
+)
+CHECK_CELL = str(CHECKS / "{algorithm}_p{population}" / "{problem}.json")
+CHECK_CELLS = expand(
+    CHECK_CELL,
+    algorithm=CHECKS_SWEEP.algorithms,
+    population=CHECKS_SWEEP.populations,
+    problem=CHECKS_SWEEP.problems,
+)
 
 # The worked exhibits: one interview transcript per configured problem and seed.
 EXHIBITS = yaml.safe_load(Path("config/exhibits.yaml").read_text(encoding="utf-8"))
@@ -164,11 +184,48 @@ rule paper_figure:
         " --indicator {wildcards.indicator} --arms {params.arms} --columns {params.columns}"
 
 
+rule check_cell:
+    """One cell of the checks sweep: every arm of the check, including the seeded one."""
+    input:
+        config=str(CHECKS_RESOLVED),
+    output:
+        CHECK_CELL,
+    params:
+        results=str(CHECKS),
+    conda:
+        "envs/brbwarm.yaml"
+    shell:
+        "brbwarm sweep"
+        " --config {input.config}"
+        " --out {params.results}"
+        " --algorithm {wildcards.algorithm}"
+        " --population {wildcards.population}"
+        " --problems {wildcards.problem}"
+
+
+rule check_report:
+    """The wins table of the checks sweep, with the seeded arm's comparisons."""
+    input:
+        CHECK_CELLS,
+    output:
+        CHECKS / "report" / "tables.md",
+    params:
+        results=str(CHECKS),
+        report=str(CHECKS / "report"),
+        arms=",".join(CHECKS_SWEEP.arms),
+    conda:
+        "envs/brbwarm.yaml"
+    shell:
+        "brbwarm report --results {params.results} --out {params.report} --arms {params.arms}"
+
+
 rule supplement:
-    """The supplementary material as Markdown: settings, fronts, full tables, figures, exhibits."""
+    """The supplementary material as Markdown: settings, fronts, full tables, figures, exhibits, checks."""
     input:
         CELLS,
+        CHECK_CELLS,
         report=RESULTS / "report" / "tables.md",
+        checks=CHECKS / "report" / "tables.md",
         config=str(RESOLVED),
         exhibits="config/exhibits.yaml",
     output:
@@ -176,13 +233,14 @@ rule supplement:
     params:
         results=str(RESULTS),
         report=str(RESULTS / "report"),
+        checks=str(CHECKS),
         env="workflow/envs/brbwarm.yaml",
     conda:
         "envs/brbwarm.yaml"
     shell:
         "brbwarm supplement --config {input.config} --exhibits {input.exhibits}"
-        " --results {params.results} --report {params.report} --env {params.env}"
-        " --out {output}"
+        " --results {params.results} --report {params.report} --checks {params.checks}"
+        " --env {params.env} --out {output}"
 
 
 rule supplement_pdf:

@@ -72,3 +72,17 @@ def test_the_rendering_escapes_latex_and_offers_markdown(tbeam_interview):
     assert markdown.startswith("# Seed 1") and "| Rules | " in markdown
     with pytest.raises(ValueError, match="fmt must be"):
         render(record, fmt="html")
+
+
+def test_the_seeded_arm_places_the_feasible_history_in_the_population():
+    """The data baseline: the history's feasible designs seed the population, the rest is cold."""
+    tbeam = problem("mcwb_tbeam")
+    start, built = initial_population("seeded", tbeam, 105, 500_000 + 1, history=100, surprises=5)
+    assert start.shape == (105, tbeam.n) and built["source"] == "seeded:history"
+    assert built["seeded"] == int((tbeam.violations(start) <= 0.0).sum()) or built["seeded"] <= 105
+    assert np.all(tbeam.violations(start[: built["seeded"]]) <= 0.0)
+    small, built_small = initial_population(
+        "seeded", tbeam, 20, 500_000 + 1, history=100, surprises=5
+    )
+    assert small.shape == (20, tbeam.n) and built_small["seeded"] == 20
+    assert np.all(tbeam.violations(small) <= 0.0)

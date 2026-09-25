@@ -222,6 +222,7 @@ def supplement(args: argparse.Namespace) -> int:
         Path(args.results),
         out,
         report_dir=args.report,
+        checks_dir=args.checks,
         env_path=args.env,
         front_directory=args.fronts,
     )
@@ -421,6 +422,9 @@ def build_parser() -> argparse.ArgumentParser:
     supplement_parser.add_argument("--out", required=True, type=Path, help="Markdown to write.")
     supplement_parser.add_argument(
         "--report", type=Path, default=None, help="Where the report's figures are."
+    )
+    supplement_parser.add_argument(
+        "--checks", type=Path, default=None, help="Where the checks sweep's results are."
     )
     supplement_parser.add_argument(
         "--env", type=Path, default=None, help="The pinned environment file."

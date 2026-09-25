@@ -21,7 +21,7 @@ import yaml
 
 from brbwarm.config import SweepConfig
 from brbwarm.harness.exhibits import ALGORITHM_LABELS, PROBLEM_LABELS, comparison_pairs
-from brbwarm.harness.report import load_results, tables_markdown
+from brbwarm.harness.report import INDICATORS, compare, load_results, tables_markdown
 from brbwarm.metrics.convergence import DEFAULT_REFERENCE_POINT, hypervolume_at, normalise
 from brbwarm.prior.history import design_history
 from brbwarm.prior.interview import (
@@ -318,6 +318,52 @@ def _explanations(config: SweepConfig, entries: list[dict[str, Any]]) -> list[st
     return lines
 
 
+def _seeded_check(checks: dict[tuple[str, int], dict[str, Any]], arms: list[str]) -> list[str]:
+    """Return the seeded arm's standing: wins and losses, then per-problem feasibility and final IGD."""
+    pairs = [("interview", "cold"), ("seeded", "cold"), ("interview", "seeded")]
+    lines = [
+        "| optimizer, population | "
+        + " | ".join(f"{a} vs {b} (IGD, HV, eps)" for a, b in pairs)
+        + " |",
+        "|---|" + "---|" * len(pairs),
+    ]
+    for (algorithm, population), problems in checks.items():
+        cells = []
+        for a, b in pairs:
+            signs = {k: [compare(rec, a, b, k) for rec in problems.values()] for k in INDICATORS}
+            cells.append(
+                ", ".join(
+                    f"{sum(s == 1 for s in signs[k])}/{sum(s == -1 for s in signs[k])}"
+                    for k in INDICATORS
+                )
+            )
+        lines.append(
+            f"| {_label(ALGORITHM_LABELS, algorithm)}, {population} | " + " | ".join(cells) + " |"
+        )
+    lines += [
+        "",
+        "Per problem, medians over seeds of the feasible share of the first generation and of "
+        "the final IGD, per arm (cold / interview / seeded).",
+        "",
+        "| optimizer, population | problem | feasible share, generation 1 | final IGD |",
+        "|---|---|---|---|",
+    ]
+    shown = [a for a in ("cold", "interview", "seeded") if a in arms]
+    for (algorithm, population), problems in checks.items():
+        for name, record in problems.items():
+            feasible = " / ".join(
+                f"{np.nanmedian([v[0] for v in record[a]['feasible']]):.2f}" for a in shown
+            )
+            final = " / ".join(
+                f"{np.nanmedian([v[-1] for v in record[a]['igd']]):.3f}" for a in shown
+            )
+            lines.append(
+                f"| {_label(ALGORITHM_LABELS, algorithm)}, {population} | "
+                f"{_label(PROBLEM_LABELS, name)} | {feasible} | {final} |"
+            )
+    return lines
+
+
 def build_supplement(
     config: SweepConfig,
     exhibits: dict[str, Any],
@@ -325,6 +371,7 @@ def build_supplement(
     out: Path,
     *,
     report_dir: Path | None = None,
+    checks_dir: Path | None = None,
     env_path: Path | None = None,
     front_directory: Path | None = None,
 ) -> str:
@@ -337,6 +384,8 @@ def build_supplement(
         results_dir: Where the cell files are.
         out: Where the Markdown will be written; figure links are relative to it.
         report_dir: Where the report's figures are; ``results_dir/report`` by default.
+        checks_dir: Where the checks sweep's cell files are, with the seeded
+            arm, or ``None`` to leave the check out.
         env_path: The workflow's pinned environment file, if any.
         front_directory: Where the stored fronts are, or the default.
 
@@ -415,6 +464,20 @@ def build_supplement(
         *_fallbacks(results, config.arms),
         "",
     ]
+    checks = load_results(checks_dir) if checks_dir else {}
+    if checks:
+        arms = list(next(iter(next(iter(checks.values())).values())).keys())
+        lines += [
+            "## Check: seeding with the history itself",
+            "",
+            "The paper's sweep with one more arm, which places the feasible designs of the "
+            "history the engineer answered from directly in the initial population and fills "
+            "the rest with a cold draw. Same seeds, optimizers, budget and tests as the paper. "
+            "It reads off how much of its own data the interview keeps.",
+            "",
+            *_seeded_check(checks, arms),
+            "",
+        ]
     transcripts = exhibits.get("transcripts", [])
     if transcripts:
         lines += ["## Interview transcripts", "", *_transcripts(config, transcripts)]

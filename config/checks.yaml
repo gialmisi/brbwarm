@@ -1,0 +1,37 @@
+# A check on the simulated engineer, reported in the supplementary material
+# only: the paper's sweep with one more arm, which seeds the population
+# directly with the feasible designs of the history the engineer answered
+# from, so that what the interview keeps of its own data can be read off.
+# Everything else is config/paper.yaml.
+problems:
+  - rocket
+  - crashworthiness
+  - carside
+  - carsidec
+  - fourbar
+  - mcwb_solid
+  - mcwb_hollow
+  - mcwb_tbeam
+  - mcwb_channel
+  - mcwb_tapered
+  - mcwb_ragsdell
+  - water
+
+algorithms: [nsga3, nsga2, ibea]
+populations: [105, 42]
+evaluations: 1050
+seeds: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+arms: [cold, interview, bluffing, seeded]
+
+engineer:
+  history: 100
+  surprises: 5
+  ballpark: centre
+  delta: 0.15
+  weights: lattice
+  hedge: 0.0
+
+hypervolume_reference: 1.1
+base_seed: 0
+population_seed_offset: 500000
+run_seed_offset: 530000

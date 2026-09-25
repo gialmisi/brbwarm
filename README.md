@@ -147,9 +147,13 @@ uv run brbwarm figure --results results/paper --algorithm nsga3,nsga2,ibea \
 **Supplement.** The supplementary material as one Markdown document:
 the settings and pinned environment, the reference fronts with their
 hypervolume, the full wins and per-problem tables, the report's trajectory
-figures, the final IGD per problem, the fallbacks to a cold draw, and the
-transcripts and readings of the front listed in `config/exhibits.yaml`. The
-workflow writes it under `results/paper/supplement/` and converts it to PDF
+figures, the final IGD per problem, the fallbacks to a cold draw, the
+transcripts and readings of the front listed in `config/exhibits.yaml`, and
+a check on the simulated engineer: `config/checks.yaml` is the paper's sweep
+with one more arm, which seeds the population with the feasible designs of
+the history itself, run into `results/paper/checks/` and reported in the
+supplement only. The workflow writes the supplement under
+`results/paper/supplement/` and converts it to PDF
 with pandoc when pandoc is installed; without pandoc the Markdown is the
 deliverable. By hand:
 

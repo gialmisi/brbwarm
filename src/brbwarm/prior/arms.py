@@ -5,7 +5,9 @@ from a design history drawn without reference to any optimum, turns what the
 engineer answers into a belief rule base, and walks the population off the
 rule base's own predictions. The bluffing arm answers the same interview at
 random. The history is the engineer's past, not part of the run's budget, and
-no design from it is placed in the population.
+no design from it is placed in the population by the warm arms. The seeded
+arm is the data baseline: it places the history's feasible designs in the
+population directly, with no interview between, and fills the rest cold.
 """
 
 from typing import Any
@@ -21,9 +23,10 @@ from brbwarm.problem.boxed import BoxedProblem
 COLD = "cold"
 INTERVIEW = "interview"
 BLUFFING = "bluffing"
+SEEDED = "seeded"
 
 # Every arm, and the ones that need an engineer.
-ARMS = (COLD, INTERVIEW, BLUFFING)
+ARMS = (COLD, INTERVIEW, BLUFFING, SEEDED)
 WARM_ARMS = (INTERVIEW, BLUFFING)
 
 # Fewer remembered attempts than this and no engineer can be interviewed.
@@ -85,6 +88,20 @@ def initial_population(
         raise ValueError(
             f"Only {len(past)} attempts could be drawn for the engineer; "
             f"at least {MINIMUM_HISTORY} are needed."
+        )
+    if arm == SEEDED:
+        # The feasible part of the history, which is its better half by the
+        # engineer's own ranking, seeds the population; a cold draw fills the
+        # rest, or an evenly spaced subset is taken when the population is
+        # smaller than the history.
+        feasible = past[np.asarray(family.violations(past)) <= 0.0]
+        if len(feasible) >= count:
+            picked = feasible[np.linspace(0, len(feasible) - 1, count).round().astype(int)]
+            return picked, {"source": "seeded:history", "history": int(len(past)), "seeded": count}
+        filler = cold_latin_hypercube(count - len(feasible), family.n, seed=cold_seed)
+        return (
+            np.vstack([feasible, filler]),
+            {"source": "seeded:history", "history": int(len(past)), "seeded": int(len(feasible))},
         )
     measured = np.column_stack(
         [np.asarray(family.evaluate(past)), np.asarray(family.violations(past))]

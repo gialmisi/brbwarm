@@ -166,6 +166,35 @@ def test_the_supplement_assembles_settings_tables_figures_and_exhibits(config_pa
     assert "![nsga2 at population 10](../report/nsga2_p10.png)" in text
     assert "the same interview answered at random" in text
     assert "The environment file was not given." in text
+    # With a checks sweep beside it, the supplement reports the seeded arm.
+    checks = tmp_path / "checks"
+    checks_config = tmp_path / "checks.yaml"
+    checks_config.write_text(
+        yaml.safe_dump({**SWEEP, "arms": ["cold", "interview", "bluffing", "seeded"]}),
+        encoding="utf-8",
+    )
+    assert main(["sweep", "--config", str(checks_config), "--out", str(checks)]) == 0
+    assert (
+        main(
+            [
+                "supplement",
+                "--config",
+                str(config_path),
+                "--exhibits",
+                str(exhibits),
+                "--results",
+                str(out),
+                "--checks",
+                str(checks),
+                "--out",
+                str(supplement),
+            ]
+        )
+        == 0
+    )
+    text = supplement.read_text(encoding="utf-8")
+    assert "## Check: seeding with the history itself" in text
+    assert "seeded vs cold" in text and "interview vs seeded" in text
 
 
 def test_a_report_needs_results(tmp_path):
