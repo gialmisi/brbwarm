@@ -282,9 +282,13 @@ def trajectory_figure(
     handles, labels = axes[0, 0].get_legend_handles_labels()
     ncol = len(labels) if single else len(arms)
     fig.legend(handles, labels, loc="lower center", ncol=ncol, fontsize=6.5, frameon=False)
-    fig.supylabel(INDICATOR_LABELS[indicator], fontsize=8)
     bottom = 0.05 if single else 0.03 + 0.03 * int(np.ceil(len(labels) / ncol))
     fig.tight_layout(rect=(0.02, bottom, 1, 1))
+    # The indicator label is centred on the grid of panels, not on the whole
+    # figure, so the legend below does not pull it down.
+    grid_bottom = min(ax.get_position().y0 for row in axes for ax in row if ax.axison)
+    grid_top = max(ax.get_position().y1 for row in axes for ax in row if ax.axison)
+    fig.supylabel(INDICATOR_LABELS[indicator], fontsize=8, y=(grid_bottom + grid_top) / 2)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path)
