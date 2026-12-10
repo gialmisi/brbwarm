@@ -17,6 +17,7 @@ authors:
     affiliation: "University of Jyväskylä"
     orcid: "https://orcid.org/0000-0002-4673-7388"
 repository-code: "https://github.com/gialmisi/brbwarm"
+doi: "10.5281/zenodo.25051848"
 license: MIT
 keywords:
   - evolutionary-multiobjective-optimization
