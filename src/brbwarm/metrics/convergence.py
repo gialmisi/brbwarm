@@ -105,14 +105,22 @@ def igd_plus_at(objectives: np.ndarray, reference_front: np.ndarray) -> float:
 
     Returns:
         The IGD+ value; smaller is closer.
+
+    Note:
+        Computed by moocore (all objectives minimised). DESDEO's
+        ``igd_plus_indicator`` gives the same value but loops over every pair
+        of front point and solution in Python, which is too slow for a front
+        of thousands of points read every generation.
     """
     # lazy import
-    from desdeo.tools.indicators_unary import igd_plus_indicator
+    import moocore
 
     if len(objectives) == 0:
         # As for IGD: missing, not zero.
         return float("nan")
-    return float(igd_plus_indicator(objectives, reference_front).igd_plus)
+    solutions = np.asarray(objectives, dtype=float)
+    front = np.asarray(reference_front, dtype=float)
+    return float(moocore.igd_plus(solutions, ref=front))
 
 
 def epsilon_at(objectives: np.ndarray, reference_front: np.ndarray) -> float:

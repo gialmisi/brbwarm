@@ -11,6 +11,7 @@ from brbwarm.metrics import (
     epsilon_trajectory,
     feasible_share_trajectory,
     igd_at,
+    igd_plus_at,
     igd_trajectory,
     summarise_convergence,
 )
@@ -380,3 +381,15 @@ def test_summary_carries_epsilon_and_feasible_share():
     assert len(computed["epsilon_trajectory"]) == 2
     assert computed["epsilon_initial"] > computed["epsilon_final"]
     assert computed["feasible_share_trajectory"] == [1.0, 1.0]
+
+
+def test_igd_plus_matches_desdeo_and_is_missing_for_an_empty_set():
+    from desdeo.tools.indicators_unary import igd_plus_indicator
+
+    rng = np.random.default_rng(3)
+    front = FRONT[rng.choice(len(FRONT), 300, replace=False)]
+    solutions = front[:40] + np.abs(rng.normal(0.0, 0.05, size=(40, front.shape[1])))
+    expected = igd_plus_indicator(solutions, front).igd_plus
+    assert igd_plus_at(solutions, front) == pytest.approx(expected, abs=1e-12)
+    assert igd_plus_at(front, front) == pytest.approx(0.0, abs=1e-12)
+    assert np.isnan(igd_plus_at(np.empty((0, front.shape[1])), front))
