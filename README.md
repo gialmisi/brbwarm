@@ -41,28 +41,29 @@ inputs read from the configuration.
 
 ## Dependencies
 
-Two libraries, resolved from sibling checkouts during development:
+Two libraries, pinned to release tags on GitHub:
 
-```
-workspace/
-├── xlemoo-brb/     # this repo
-├── DESDEO/         # evolutionary multiobjective optimisation
-└── desdeo-brb/     # belief rule bases; the evidential reasoning combination
-```
+- DESDEO, tag `v2.8.0` (`industrial-optimization-group/DESDEO`): evolutionary
+  multiobjective optimisation
+- desdeo-brb, tag `v1.1.0` (`gialmisi/desdeo-brb`): belief rule bases and the
+  evidential reasoning combination
 
 Python 3.12, managed with `uv`.
 
 ```sh
-uv sync          # creates .venv with both libraries installed editable
+uv sync          # creates .venv with both libraries at the pinned tags
 uv run pytest
 uv run ruff check . && uv run mypy
 ```
 
-`uv sync` resolves `desdeo` and `desdeo-brb` from the sibling working copies
-via the `[tool.uv.sources]` entries in `pyproject.toml`. That is convenient
-and deliberately not reproducible: the resolved code is whatever is in those
-working trees. The runs behind a reported figure use the pinned environment
-in `workflow/envs/brbwarm.yaml` instead, through the workflow.
+`uv sync` resolves `desdeo` and `desdeo-brb` from the tags given in
+`[tool.uv.sources]` in `pyproject.toml`; `uv.lock` records the commit each tag
+resolved to. The conda environment in `workflow/envs/brbwarm.yaml` pins the
+same commits by SHA, for runs under `snakemake --use-conda`. To develop
+against a working copy of either library, point its `[tool.uv.sources]`
+entry at the checkout (`{ path = "...", editable = true }`); results produced
+that way record the checkout's commit, marked `-dirty` when it has
+uncommitted changes.
 
 ## Reproducing the paper
 

@@ -15,12 +15,12 @@ dependencies:
   - python=3.12
   - pip
   - pip:
-      # industrial-optimization-group/DESDEO @ master: the infix parser folding
-      # mixed operator chains from the left, and the welded beam variants
-      # matched to the reference implementation of Kenny, Ray and Singh.
-      - git+https://github.com/industrial-optimization-group/DESDEO.git@7df676c65315c7aa43d8d87211831a486d91d0ca
-      # gialmisi/desdeo-brb @ master, v1.0.1
-      - git+https://github.com/gialmisi/desdeo-brb.git@79e71031fa8b896d5cce8f9eae254e6e9f5e84b0
+      # industrial-optimization-group/DESDEO, tag v2.8.0: contains the infix parser
+      # folding mixed operator chains from the left, and the welded beam
+      # variants matched to the reference implementation of Kenny, Ray and Singh.
+      - git+https://github.com/industrial-optimization-group/DESDEO.git@4ff9da82be7239f05e4405462d48c319cdfdb6d1
+      # gialmisi/desdeo-brb, tag v1.1.0
+      - git+https://github.com/gialmisi/desdeo-brb.git@6744efbabeb27fe15dc52c516d86c929030b230e
       # This repository, so the `brbwarm` entry point the rules call exists.
       # Relative to the directory holding this file.
       - ../..

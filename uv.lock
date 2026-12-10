@@ -159,8 +159,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "desdeo", editable = "../DESDEO" },
-    { name = "desdeo-brb", editable = "../desdeo-brb" },
+    { name = "desdeo", git = "https://github.com/industrial-optimization-group/DESDEO.git?tag=v2.8.0" },
+    { name = "desdeo-brb", git = "https://github.com/gialmisi/desdeo-brb.git?tag=v1.1.0" },
     { name = "matplotlib", specifier = ">=3.9" },
     { name = "numpy", specifier = ">=2.2,<2.4" },
     { name = "polars", specifier = ">=1.41" },
@@ -515,8 +515,8 @@ wheels = [
 
 [[package]]
 name = "desdeo"
-version = "2.7.0"
-source = { editable = "../DESDEO" }
+version = "2.8.0"
+source = { git = "https://github.com/industrial-optimization-group/DESDEO.git?tag=v2.8.0#4ff9da82be7239f05e4405462d48c319cdfdb6d1" }
 dependencies = [
     { name = "bayesian-optimization" },
     { name = "coco-experiment" },
@@ -545,175 +545,15 @@ dependencies = [
     { name = "websockets" },
 ]
 
-[package.metadata]
-requires-dist = [
-    { name = "bayesian-optimization", specifier = ">=1.0" },
-    { name = "coco-experiment", specifier = ">=2.8.2" },
-    { name = "cvxpy", extras = ["scip"], specifier = ">=1.8.0,<1.9" },
-    { name = "greenlet", specifier = ">=3.1.1" },
-    { name = "gurobipy", specifier = ">=12.0.0" },
-    { name = "imodels", specifier = ">=2.0.4" },
-    { name = "moocore", specifier = ">=0.1.7" },
-    { name = "nevergrad", specifier = ">=1.0.12" },
-    { name = "numba", specifier = ">=0.61.0" },
-    { name = "numpy", specifier = ">=2.2.0,<2.4" },
-    { name = "plotly", specifier = ">=6.0" },
-    { name = "polars", specifier = ">=1.41" },
-    { name = "pyarrow", specifier = ">=20.0.0" },
-    { name = "pydantic", specifier = ">=2.9" },
-    { name = "pydantic-settings", specifier = ">=2.9" },
-    { name = "pymoo", specifier = ">=0.6.1.2" },
-    { name = "pyomo", specifier = ">=6.8" },
-    { name = "pyparsing", specifier = ">=3.0" },
-    { name = "requests", specifier = ">=2.32.0" },
-    { name = "scipy", specifier = ">=1.11.4" },
-    { name = "shap", specifier = ">=0.47.0" },
-    { name = "sympy", specifier = ">=1.0" },
-    { name = "tsp-solver", specifier = ">=0.1" },
-    { name = "websockets", specifier = ">=15.0.1" },
-]
-
-[package.metadata.requires-dev]
-all-dev = [
-    { name = "bcrypt", specifier = ">=4.3.0" },
-    { name = "djlint", specifier = ">=1.34.1" },
-    { name = "eralchemy", specifier = ">=1.5.0" },
-    { name = "fastapi", specifier = ">=0.115.12" },
-    { name = "griffe", specifier = ">=1.4.1,<2" },
-    { name = "httpx", specifier = ">=0.28.1" },
-    { name = "jupyter", specifier = ">=1.0" },
-    { name = "jupyterlab", specifier = ">=4.0" },
-    { name = "jupytext", specifier = ">=1.16.4" },
-    { name = "mkdocs", specifier = ">=1.0" },
-    { name = "mkdocs-include-markdown-plugin", extras = ["cache"], specifier = ">=7.0.0" },
-    { name = "mkdocs-jupyter", specifier = ">=0.26.3" },
-    { name = "mkdocs-llmstxt", specifier = ">=0.5.0" },
-    { name = "mkdocs-macros-plugin", specifier = ">=1.0.5" },
-    { name = "mkdocs-material", specifier = ">=9.5.12" },
-    { name = "mkdocstrings-python", specifier = ">=1.0" },
-    { name = "mypy", specifier = ">=1.0" },
-    { name = "neoteroi-mkdocs", specifier = ">=1.1.2" },
-    { name = "pre-commit", specifier = ">=4.5.1" },
-    { name = "pyparsing", extras = ["diagrams"], specifier = ">=3.1.1" },
-    { name = "pytest", specifier = ">=8.0" },
-    { name = "pytest-asyncio", specifier = ">=0.26.0" },
-    { name = "pytest-cov", specifier = ">=5.0.0" },
-    { name = "pytest-testmon", specifier = ">=2.1.1" },
-    { name = "pytest-xdist", specifier = ">=3.5.0" },
-    { name = "python-jose", extras = ["cryptography"], specifier = ">=3.4.0" },
-    { name = "python-markdown-math", specifier = ">=0.9" },
-    { name = "python-multipart", specifier = ">=0.0.20" },
-    { name = "ruff", specifier = ">=0.11" },
-    { name = "rust-just", specifier = ">=1.49.0" },
-    { name = "scienceplots", specifier = ">=2.1.1" },
-    { name = "seaborn", specifier = ">=0.13.0" },
-    { name = "snakeviz", specifier = ">=2.2.0" },
-    { name = "sqlalchemy-utils", specifier = ">=0.41.2" },
-    { name = "sqlmodel", specifier = ">=0.0.24" },
-    { name = "uvicorn", specifier = ">=0.34.2" },
-    { name = "websockets", specifier = ">=15.0.1" },
-]
-dev = [
-    { name = "mypy", specifier = ">=1.0" },
-    { name = "pre-commit", specifier = ">=4.5.1" },
-    { name = "pytest", specifier = ">=8.0" },
-    { name = "pytest-asyncio", specifier = ">=0.26.0" },
-    { name = "pytest-cov", specifier = ">=5.0.0" },
-    { name = "pytest-testmon", specifier = ">=2.1.1" },
-    { name = "pytest-xdist", specifier = ">=3.5.0" },
-    { name = "ruff", specifier = ">=0.11" },
-    { name = "rust-just", specifier = ">=1.49.0" },
-    { name = "snakeviz", specifier = ">=2.2.0" },
-]
-docs = [
-    { name = "griffe", specifier = ">=1.4.1,<2" },
-    { name = "mkdocs", specifier = ">=1.0" },
-    { name = "mkdocs-include-markdown-plugin", extras = ["cache"], specifier = ">=7.0.0" },
-    { name = "mkdocs-jupyter", specifier = ">=0.26.3" },
-    { name = "mkdocs-llmstxt", specifier = ">=0.5.0" },
-    { name = "mkdocs-macros-plugin", specifier = ">=1.0.5" },
-    { name = "mkdocs-material", specifier = ">=9.5.12" },
-    { name = "mkdocstrings-python", specifier = ">=1.0" },
-    { name = "neoteroi-mkdocs", specifier = ">=1.1.2" },
-    { name = "python-markdown-math", specifier = ">=0.9" },
-]
-jupyter = [
-    { name = "jupyter", specifier = ">=1.0" },
-    { name = "jupyterlab", specifier = ">=4.0" },
-    { name = "jupytext", specifier = ">=1.16.4" },
-]
-server = [
-    { name = "gunicorn", specifier = ">=23.0.0" },
-    { name = "psycopg2-binary", specifier = ">=2.9.10" },
-]
-stochastic = [
-    { name = "mpi-sppy", git = "https://github.com/juropo/mpi-sppy?rev=main" },
-    { name = "mpi4py", specifier = ">=3.0.3" },
-    { name = "sortedcollections" },
-]
-tools = [
-    { name = "djlint", specifier = ">=1.34.1" },
-    { name = "eralchemy", specifier = ">=1.5.0" },
-]
-viz = [
-    { name = "pyparsing", extras = ["diagrams"], specifier = ">=3.1.1" },
-    { name = "scienceplots", specifier = ">=2.1.1" },
-    { name = "seaborn", specifier = ">=0.13.0" },
-]
-web = [
-    { name = "bcrypt", specifier = ">=4.3.0" },
-    { name = "fastapi", specifier = ">=0.115.12" },
-    { name = "httpx", specifier = ">=0.28.1" },
-    { name = "python-jose", extras = ["cryptography"], specifier = ">=3.4.0" },
-    { name = "python-multipart", specifier = ">=0.0.20" },
-    { name = "sqlalchemy-utils", specifier = ">=0.41.2" },
-    { name = "sqlmodel", specifier = ">=0.0.24" },
-    { name = "uvicorn", specifier = ">=0.34.2" },
-    { name = "websockets", specifier = ">=15.0.1" },
-]
-
 [[package]]
 name = "desdeo-brb"
 version = "1.1.0"
-source = { editable = "../desdeo-brb" }
+source = { git = "https://github.com/gialmisi/desdeo-brb.git?tag=v1.1.0#6744efbabeb27fe15dc52c516d86c929030b230e" }
 dependencies = [
     { name = "numpy" },
     { name = "pydantic" },
     { name = "scipy" },
 ]
-
-[package.metadata]
-requires-dist = [
-    { name = "jax", marker = "extra == 'all'", specifier = ">=0.4" },
-    { name = "jax", marker = "extra == 'jax'", specifier = ">=0.4" },
-    { name = "jaxlib", marker = "extra == 'all'", specifier = ">=0.4" },
-    { name = "jaxlib", marker = "extra == 'jax'", specifier = ">=0.4" },
-    { name = "jupyter", marker = "extra == 'all'", specifier = ">=1.0" },
-    { name = "jupyter", marker = "extra == 'notebooks'", specifier = ">=1.0" },
-    { name = "matplotlib", marker = "extra == 'all'", specifier = ">=3.7" },
-    { name = "matplotlib", marker = "extra == 'notebooks'", specifier = ">=3.7" },
-    { name = "mkdocs", marker = "extra == 'docs'", specifier = ">=1.5" },
-    { name = "mkdocs-bibtex", marker = "extra == 'docs'" },
-    { name = "mkdocs-material", marker = "extra == 'docs'", specifier = ">=9.5" },
-    { name = "mkdocstrings", extras = ["python"], marker = "extra == 'docs'", specifier = ">=0.24" },
-    { name = "mypy", marker = "extra == 'dev'", specifier = ">=1" },
-    { name = "nbmake", marker = "extra == 'dev'", specifier = ">=1.5" },
-    { name = "numpy", specifier = ">=1.24" },
-    { name = "pydantic", specifier = ">=2.0" },
-    { name = "pymdown-extensions", marker = "extra == 'docs'", specifier = ">=10" },
-    { name = "pyomo", marker = "extra == 'all'", specifier = ">=6.0" },
-    { name = "pyomo", marker = "extra == 'pyomo'", specifier = ">=6.0" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=7" },
-    { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=4" },
-    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.1" },
-    { name = "scikit-learn", marker = "extra == 'dev'", specifier = ">=1.3" },
-    { name = "scipy", specifier = ">=1.10" },
-    { name = "ucimlrepo", marker = "extra == 'dev'", specifier = ">=0.0.7" },
-]
-provides-extras = ["jax", "pyomo", "notebooks", "all", "dev", "docs"]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest" }]
 
 [[package]]
 name = "directsearch"

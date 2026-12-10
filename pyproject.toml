@@ -32,11 +32,11 @@ dev = [
     "types-pyyaml>=6.0",
 ]
 
-# Editable installs for development. For reported runs, point these at pinned
-# revisions of both libraries instead; see README.md, "Dependencies".
+# Both libraries are pinned to release tags on GitHub, the versions the
+# paper's results are produced with; see README.md, "Dependencies".
 [tool.uv.sources]
-desdeo = { path = "../DESDEO", editable = true }
-desdeo-brb = { path = "../desdeo-brb", editable = true }
+desdeo = { git = "https://github.com/industrial-optimization-group/DESDEO.git", tag = "v2.8.0" }
+desdeo-brb = { git = "https://github.com/gialmisi/desdeo-brb.git", tag = "v1.1.0" }
 
 [build-system]
 requires = ["hatchling"]
