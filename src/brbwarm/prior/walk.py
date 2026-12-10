@@ -156,6 +156,7 @@ def walk_population(
     attempts: int = 12,
     tolerance: float = 1e-9,
     weights: np.ndarray | None = None,
+    trace: list[tuple[np.ndarray, np.ndarray, np.ndarray]] | None = None,
 ) -> np.ndarray:
     """Return *count* designs walked to the boundary, reading directions where each walk stands.
 
@@ -171,6 +172,9 @@ def walk_population(
         weights: Optional weightings over the objectives, shape
             ``(k, n_objectives)``, handed out in a seeded order and cycled;
             ``None`` draws a fresh random weighting per member.
+        trace: Optional list to which each walked member's start, seat and
+            landing point are appended, for illustration; it changes nothing
+            in the walk.
 
     Returns:
         Array of shape ``(n_found, n)``, padded by repetition up to *count*
@@ -216,6 +220,8 @@ def walk_population(
             seat, direction, feasibility, steps=steps, want_feasible=False, tolerance=tolerance
         )
         people.append(landed if landed is not None else seat)
+        if trace is not None:
+            trace.append((start, seat, people[-1]))
     while len(people) < count and people:
         people.append(people[generator.integers(len(people))])
     return np.array(people) if people else np.empty((0, n))
@@ -230,6 +236,7 @@ def warm_start(
     delta: float = 0.15,
     weights: str = "lattice",
     steps: int = 120,
+    trace: list[tuple[np.ndarray, np.ndarray, np.ndarray]] | None = None,
 ) -> np.ndarray:
     """Return an initial population read off the rule base.
 
@@ -247,6 +254,8 @@ def warm_start(
         weights: ``"lattice"`` spreads the members evenly over every
             trade-off; ``"random"`` draws a weighting per member instead.
         steps: Points evaluated along each line.
+        trace: Optional list for each member's start, seat and landing
+            point; see `walk_population`.
 
     Returns:
         Array of shape ``(count, n)`` on the unit cube, or fewer rows when
@@ -267,4 +276,5 @@ def warm_start(
         seed,
         steps=steps,
         weights=schedule,
+        trace=trace,
     )

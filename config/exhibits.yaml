@@ -37,3 +37,21 @@ transcripts:
     output_scale: 1,1000
     output_unit: ",mm"
     title: "The welded T-beam, seed 1: the interview, and the rules it became. The number in brackets is the mass on the band; the rest is ignorance."
+
+# The supplement document's worked example of inference: the T-beam
+# engineer's rule base reading one design, on the unit cube (weld height
+# high, weld length typical, beam height low, beam thickness typical).
+inference:
+  problem: mcwb_tbeam
+  seed: 1
+  variables: weld height,weld length,beam height,beam thickness
+  outputs: cost,deflection
+  variable_scale: 1000
+  variable_unit: mm
+  design: [0.9, 0.5, 0.1, 0.5]
+
+# The supplement document's figure of the walk: one repetition's walked
+# population on an unconstrained and a constrained problem.
+walk:
+  problems: [fourbar, carsidec]
+  seed: 1

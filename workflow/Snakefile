@@ -12,6 +12,7 @@ optimizer's random stream and differ only in their initial population.
                          -> results/<sweep>/exhibits/wins.tex
                          -> results/<sweep>/exhibits/<optimizers>_p<population>_<indicator>.pdf
                          -> results/<sweep>/supplement/supplement.md (and .pdf when pandoc exists)
+                         -> results/<sweep>/supplement/latex/ (the supplement document's tables and figures)
 
 Rules carry no logic: each shells out to one `brbwarm` subcommand. Results
 are not under version control; the stored fronts under data/ are.
@@ -79,6 +80,7 @@ FIGURES = {
 }
 FIGURE = str(RESULTS / "exhibits" / "{optimizers}_p{population}_{indicator}.pdf")
 SUPPLEMENT = RESULTS / "supplement" / "supplement.md"
+SUPPLEMENT_LATEX = RESULTS / "supplement" / "latex"
 # The PDF is a convenience, made only when a converter is installed, so that
 # the workflow adds no dependency of its own.
 PANDOC = shutil.which("pandoc")
@@ -106,6 +108,7 @@ rule all:
         [FIGURE.format(optimizers=o, population=p, indicator=i) for o, p, i in FIGURES],
         [TRANSCRIPT.format(problem=problem, seed=seed) for problem, seed in TRANSCRIPTS],
         SUPPLEMENT.with_suffix(".pdf") if PANDOC else SUPPLEMENT,
+        SUPPLEMENT_LATEX / "wins.tex",
 
 
 rule cell:
@@ -241,6 +244,30 @@ rule supplement:
         "brbwarm supplement --config {input.config} --exhibits {input.exhibits}"
         " --results {params.results} --report {params.report} --checks {params.checks}"
         " --env {params.env} --out {output}"
+
+
+rule supplement_latex:
+    """The supplement document's tables and figures, as LaTeX fragments in one directory."""
+    input:
+        CELLS,
+        CHECK_CELLS,
+        report=RESULTS / "report" / "tables.md",
+        checks=CHECKS / "report" / "tables.md",
+        config=str(RESOLVED),
+        exhibits="config/exhibits.yaml",
+    output:
+        SUPPLEMENT_LATEX / "wins.tex",
+    params:
+        results=str(RESULTS),
+        report=str(RESULTS / "report"),
+        checks=str(CHECKS),
+        out=str(SUPPLEMENT_LATEX),
+    conda:
+        "envs/brbwarm.yaml"
+    shell:
+        "brbwarm supplement-latex --config {input.config} --exhibits {input.exhibits}"
+        " --results {params.results} --report {params.report} --checks {params.checks}"
+        " --out {params.out}"
 
 
 rule supplement_pdf:

@@ -164,6 +164,20 @@ uv run brbwarm supplement --config results/paper/resolved_config.yaml \
     --env workflow/envs/brbwarm.yaml --out results/paper/supplement/supplement.md
 ```
 
+The supplement document that accompanies the paper is written in LaTeX by
+hand; its tables and figures are not. `brbwarm supplement-latex` writes them
+as fragments into `results/paper/supplement/latex/`, from the same results
+and functions: the settings, a worked example of how the rule base reads one
+design and a figure of the walk (both configured in `config/exhibits.yaml`),
+the problems, the full results, the check, the transcripts and the reading
+of the front. The directory is then copied next to the document. By hand:
+
+```sh
+uv run brbwarm supplement-latex --config results/paper/resolved_config.yaml \
+    --exhibits config/exhibits.yaml --results results/paper \
+    --checks results/paper/checks --out results/paper/supplement/latex
+```
+
 **Transcript.** The interview behind one repetition, and the rules it
 became, written out as a table. `config/exhibits.yaml` lists the transcripts
 the paper includes, and the workflow generates them beside the report from

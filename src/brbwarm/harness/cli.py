@@ -17,6 +17,8 @@ in part and its report regenerated from the stored results:
   figure from a sweep's results.
 * ``supplement`` assembles the supplementary material as Markdown from the
   results, the report's figures and the configured exhibits.
+* ``supplement-latex`` writes the tables and figures of the standalone
+  supplement document as LaTeX fragments into one directory.
 """
 
 import argparse
@@ -232,6 +234,36 @@ def supplement(args: argparse.Namespace) -> int:
     return 0
 
 
+def supplement_latex(args: argparse.Namespace) -> int:
+    """Write the supplement document's tables and figures as LaTeX fragments.
+
+    Args:
+        args: The configuration, the exhibits file, the results directory,
+            the directory to write, and optionally the report directory, the
+            checks directory and the fronts directory.
+
+    Returns:
+        A process exit status.
+    """
+    import yaml
+
+    from brbwarm.harness.supplement_latex import build_supplement_latex
+
+    config = SweepConfig.from_yaml(args.config)
+    exhibits = yaml.safe_load(Path(args.exhibits).read_text(encoding="utf-8")) or {}
+    for path in build_supplement_latex(
+        config,
+        exhibits,
+        Path(args.results),
+        Path(args.out),
+        report_dir=args.report,
+        checks_dir=args.checks,
+        front_directory=args.fronts,
+    ):
+        print(path)
+    return 0
+
+
 def explain(args: argparse.Namespace) -> int:
     """Rerun one cell and write the engineer's reading of its final population.
 
@@ -435,6 +467,27 @@ def build_parser() -> argparse.ArgumentParser:
         "--fronts", type=Path, default=None, help="Where the stored fronts are."
     )
     supplement_parser.set_defaults(handler=supplement)
+
+    latex_parser = subparsers.add_parser(
+        "supplement-latex",
+        help="Write the supplement document's tables and figures as LaTeX fragments.",
+    )
+    latex_parser.add_argument("--config", required=True, type=Path, help="The sweep's settings.")
+    latex_parser.add_argument(
+        "--exhibits", required=True, type=Path, help="The exhibits configuration."
+    )
+    latex_parser.add_argument("--results", required=True, type=Path)
+    latex_parser.add_argument("--out", required=True, type=Path, help="Directory to write.")
+    latex_parser.add_argument(
+        "--report", type=Path, default=None, help="Where the report's figures are."
+    )
+    latex_parser.add_argument(
+        "--checks", type=Path, default=None, help="Where the checks sweep's results are."
+    )
+    latex_parser.add_argument(
+        "--fronts", type=Path, default=None, help="Where the stored fronts are."
+    )
+    latex_parser.set_defaults(handler=supplement_latex)
 
     explain_parser = subparsers.add_parser(
         "explain", help="Read one cell's final population back to the engineer."
