@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below, and the paper it accompanies."
+type: software
+title: "brbwarm: Code and workflow for \"Ask Before You Guess\""
+abstract: >-
+  Warm starting evolutionary multiobjective optimization from an engineer's
+  knowledge: a semi-structured interview, a belief rule base built from its
+  answers, and a walk of the initial population guided by the rule base,
+  with the Snakemake workflow that produces every number, table and figure
+  of the paper and its supplementary material.
+version: 1.0.0
+date-released: 2026-12-10
+authors:
+  - family-names: "Misitano"
+    given-names: "Giovanni"
+    email: "giovanni.a.misitano@jyu.fi"
+    affiliation: "University of Jyväskylä"
+    orcid: "https://orcid.org/0000-0002-4673-7388"
+repository-code: "https://github.com/gialmisi/brbwarm"
+license: MIT
+keywords:
+  - evolutionary-multiobjective-optimization
+  - warm-start
+  - belief-rule-base
+  - expert-knowledge
+  - explainability
+preferred-citation:
+  type: conference-paper
+  authors:
+    - family-names: "Misitano"
+      given-names: "Giovanni"
+      orcid: "https://orcid.org/0000-0002-4673-7388"
+  title: "Ask Before You Guess: Using Belief Rule Bases of Expert Knowledge to Warm Start EMO"
+  collection-title: "Evolutionary Multi-Criterion Optimization, EMO 2027"
+  publisher:
+    name: "Springer"
+  year: 2027
