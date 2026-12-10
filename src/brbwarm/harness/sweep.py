@@ -35,7 +35,7 @@ from brbwarm.problem.boxed import BoxedProblem
 from brbwarm.problem.registry import problem as build_problem
 
 # The indicators a head start and a catch-up are read for, and whether lower is better.
-INDICATORS = {"igd": True, "hv": False, "epsilon": True}
+INDICATORS = {"igd": True, "igd_plus": True, "hv": False, "epsilon": True}
 
 
 def _first(trajectory: Sequence[float], test: Callable[[float], bool]) -> int | None:
@@ -77,6 +77,7 @@ def run_cell(
     record: dict[str, Any] = {
         arm: {
             "igd": [],
+            "igd_plus": [],
             "hv": [],
             "epsilon": [],
             "feasible": [],
@@ -119,6 +120,7 @@ def run_cell(
                 run, front, reference_point=config.hypervolume_reference, bounds=bounds
             )
             record[arm]["igd"].append(summary["igd_trajectory"])
+            record[arm]["igd_plus"].append(summary["igd_plus_trajectory"])
             record[arm]["hv"].append(summary["hv_trajectory"])
             record[arm]["epsilon"].append(summary["epsilon_trajectory"])
             record[arm]["feasible"].append(summary["feasible_share_trajectory"])

@@ -1,6 +1,6 @@
 """Convergence indicators and the measures that compare two runs.
 
-IGD and hypervolume come from ``desdeo.tools.indicators_unary``; the additive
+IGD, IGD+ and hypervolume come from ``desdeo.tools.indicators_unary``; the additive
 epsilon indicator, the feasible share, the per-generation trajectories and the
 head-start-sensitive scalars are computed here, as are set coverage between two
 runs and design novelty against the reference designs.
@@ -16,6 +16,8 @@ from brbwarm.metrics.convergence import (
     hypervolume_at,
     hypervolume_trajectory,
     igd_at,
+    igd_plus_at,
+    igd_plus_trajectory,
     igd_trajectory,
     normalise,
     summarise_convergence,
@@ -35,6 +37,8 @@ __all__ = [
     "hypervolume_at",
     "hypervolume_trajectory",
     "igd_at",
+    "igd_plus_at",
+    "igd_plus_trajectory",
     "igd_trajectory",
     "normalise",
     "set_coverage",

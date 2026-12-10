@@ -92,6 +92,29 @@ def igd_at(objectives: np.ndarray, reference_front: np.ndarray) -> float:
     return float(distance_indicators(objectives, reference_front).igd)
 
 
+def igd_plus_at(objectives: np.ndarray, reference_front: np.ndarray) -> float:
+    """Return the modified inverted generational distance (IGD+) of a set to the front.
+
+    Unlike IGD, IGD+ counts only the amounts by which a solution is worse
+    than a front point, which makes it weakly Pareto compliant
+    (Ishibuchi et al. 2015).
+
+    Args:
+        objectives: Objective vectors of shape ``(n_individuals, n_objectives)``.
+        reference_front: The front, shape ``(num_points, n_objectives)``.
+
+    Returns:
+        The IGD+ value; smaller is closer.
+    """
+    # lazy import
+    from desdeo.tools.indicators_unary import igd_plus_indicator
+
+    if len(objectives) == 0:
+        # As for IGD: missing, not zero.
+        return float("nan")
+    return float(igd_plus_indicator(objectives, reference_front).igd_plus)
+
+
 def epsilon_at(objectives: np.ndarray, reference_front: np.ndarray) -> float:
     """Return the additive epsilon indicator of a set against the front.
 
@@ -228,6 +251,22 @@ def igd_trajectory(run_record: pl.DataFrame, reference_front: np.ndarray) -> np.
     return _per_generation(run_record, lambda block: igd_at(block, reference_front))
 
 
+def igd_plus_trajectory(run_record: pl.DataFrame, reference_front: np.ndarray) -> np.ndarray:
+    """Return IGD+ per generation, in generation order.
+
+    Args:
+        run_record: A record carrying the objective columns and ``generation``.
+        reference_front: The front, shape ``(num_points, n_objectives)``.
+
+    Returns:
+        Array of shape ``(n_generations,)``.
+
+    Raises:
+        ValueError: If the record lacks the columns this needs.
+    """
+    return _per_generation(run_record, lambda block: igd_plus_at(block, reference_front))
+
+
 def epsilon_trajectory(run_record: pl.DataFrame, reference_front: np.ndarray) -> np.ndarray:
     """Return the additive epsilon indicator per generation, in generation order.
 
@@ -340,6 +379,7 @@ def summarise_convergence(
         reference_front = normalise(reference_front, ideal, nadir)
 
     trajectory = igd_trajectory(run_record, reference_front)
+    igd_plus = igd_plus_trajectory(run_record, reference_front)
     hypervolume = hypervolume_trajectory(run_record, reference_point)
     epsilon = epsilon_trajectory(run_record, reference_front)
     feasible_share = feasible_share_trajectory(run_record)
@@ -348,6 +388,10 @@ def summarise_convergence(
         "igd_initial": float(trajectory[0]),
         "igd_final": float(trajectory[-1]),
         "igd_auc": area_under_curve(trajectory),
+        "igd_plus_trajectory": [float(value) for value in igd_plus],
+        "igd_plus_initial": float(igd_plus[0]),
+        "igd_plus_final": float(igd_plus[-1]),
+        "igd_plus_auc": area_under_curve(igd_plus),
         # Larger is better here, so a larger area is a better run -- the
         # opposite of the IGD area beside it.
         "hv_trajectory": [float(value) for value in hypervolume],
