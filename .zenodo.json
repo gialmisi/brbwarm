@@ -1,0 +1,34 @@
+{
+  "title": "brbwarm: Code and workflow for \"Ask Before You Guess\"",
+  "upload_type": "software",
+  "description": "<p>Warm starting evolutionary multiobjective optimization from an engineer's knowledge: a semi-structured interview, a belief rule base built from its answers, and a walk of the initial population guided by the rule base, with the Snakemake workflow that produces every number, table and figure of the paper and its supplementary material.</p>",
+  "creators": [
+    {
+      "name": "Misitano, Giovanni",
+      "affiliation": "University of Jyväskylä",
+      "orcid": "0000-0002-4673-7388"
+    }
+  ],
+  "license": "MIT",
+  "keywords": [
+    "evolutionary-multiobjective-optimization",
+    "warm-start",
+    "belief-rule-base",
+    "expert-knowledge",
+    "explainability"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "10.5281/zenodo.23335304",
+      "relation": "requires",
+      "resource_type": "software",
+      "scheme": "doi"
+    },
+    {
+      "identifier": "10.5281/zenodo.22831437",
+      "relation": "requires",
+      "resource_type": "software",
+      "scheme": "doi"
+    }
+  ]
+}

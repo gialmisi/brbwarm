@@ -36,3 +36,37 @@ preferred-citation:
   publisher:
     name: "Springer"
   year: 2027
+references:
+  - type: software
+    title: "DESDEO: the open-source software framework for interactive multiobjective optimization"
+    version: 2.8.0
+    doi: "10.5281/zenodo.23335304"
+    repository-code: "https://github.com/industrial-optimization-group/DESDEO"
+    authors:
+      - family-names: "Misitano"
+        given-names: "Giovanni"
+      - family-names: "Saini"
+        given-names: "Bhupinder Singh"
+      - family-names: "Lárraga"
+        given-names: "Giomara"
+      - family-names: "Roponen"
+        given-names: "Juho"
+      - family-names: "Nieminen"
+        given-names: "Matias"
+      - family-names: "Pajasmaa"
+        given-names: "Juuso"
+      - family-names: "Shavazipour"
+        given-names: "Babooshka"
+      - family-names: "Kärkkäinen"
+        given-names: "Vili"
+      - family-names: "Miettinen"
+        given-names: "Kaisa"
+  - type: software
+    title: "desdeo-brb: A trainable Belief Rule-Based inference system"
+    version: 1.1.0
+    doi: "10.5281/zenodo.22831437"
+    repository-code: "https://github.com/gialmisi/desdeo-brb"
+    authors:
+      - family-names: "Misitano"
+        given-names: "Giovanni"
+        orcid: "https://orcid.org/0000-0002-4673-7388"
