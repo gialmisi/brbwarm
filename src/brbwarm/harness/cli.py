@@ -401,7 +401,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="The optimizer, or several comma-separated to share the panels with medians only.",
     )
     figure_parser.add_argument("--population", required=True, type=int, help="Population asked.")
-    figure_parser.add_argument("--indicator", default="hv", choices=("igd", "hv", "epsilon"))
+    figure_parser.add_argument(
+        "--indicator", default="hv", choices=("igd_plus", "igd", "hv", "epsilon")
+    )
     figure_parser.add_argument(
         "--arms", default="cold,interview,bluffing", help="Comma-separated arms, in legend order."
     )

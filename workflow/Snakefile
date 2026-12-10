@@ -95,7 +95,7 @@ wildcard_constraints:
     population="|".join(str(size) for size in SWEEP.populations),
     problem="|".join(SWEEP.problems),
     seed="|".join(str(seed) for seed in SWEEP.seeds),
-    indicator="igd|hv|epsilon",
+    indicator="igd_plus|igd|hv|epsilon",
     optimizers="(?:{0})(?:-(?:{0}))*".format("|".join(SWEEP.algorithms)),
 
 

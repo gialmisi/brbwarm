@@ -21,7 +21,13 @@ import yaml
 
 from brbwarm.config import SweepConfig
 from brbwarm.harness.exhibits import ALGORITHM_LABELS, PROBLEM_LABELS, comparison_pairs
-from brbwarm.harness.report import INDICATORS, compare, load_results, tables_markdown
+from brbwarm.harness.report import (
+    INDICATORS,
+    compare,
+    head_start_generations,
+    load_results,
+    tables_markdown,
+)
 from brbwarm.metrics.convergence import DEFAULT_REFERENCE_POINT, hypervolume_at, normalise
 from brbwarm.prior.history import design_history
 from brbwarm.prior.interview import (
@@ -165,7 +171,7 @@ def _fronts(config: SweepConfig, front_directory: Path | None) -> list[str]:
 
 def _head_starts(results: dict[tuple[str, int], dict[str, Any]], arm: str) -> list[str]:
     """Return the median head start and caught-up share of *arm* over cold, per indicator."""
-    keys = ("igd", "hv", "epsilon")
+    keys = ("igd_plus", "igd", "hv", "epsilon")
     lines = [
         "| optimizer, population | "
         + " | ".join(f"head start ({k})" for k in keys)
@@ -178,7 +184,7 @@ def _head_starts(results: dict[tuple[str, int], dict[str, Any]], arm: str) -> li
         heads, caught = [], []
         for key in keys:
             per_problem = [
-                np.median([h for h in record[arm][f"head_{key}"] if h] or [np.nan])
+                np.median(head_start_generations(record[arm][f"head_{key}"]) or [np.nan])
                 for record in problems.values()
                 if arm in record
             ]
@@ -191,7 +197,7 @@ def _head_starts(results: dict[tuple[str, int], dict[str, Any]], arm: str) -> li
             caught.append(float(np.mean(shares)) if shares else float("nan"))
         lines.append(
             f"| {_label(ALGORITHM_LABELS, algorithm)}, {population} | "
-            + " | ".join(f"{h:.0f}" for h in heads)
+            + " | ".join(f"{h:.1f}" for h in heads)
             + " | "
             + " | ".join(f"{c:.0%}" for c in caught)
             + " |"
@@ -221,7 +227,7 @@ def _fallbacks(results: dict[tuple[str, int], dict[str, Any]], arms: list[str]) 
 
 
 def _final_spread(
-    results: dict[tuple[str, int], dict[str, Any]], arms: list[str], indicator: str = "igd"
+    results: dict[tuple[str, int], dict[str, Any]], arms: list[str], indicator: str = "igd_plus"
 ) -> list[str]:
     """Return the quartiles of the final indicator per problem, arm and configuration."""
     lines = [
@@ -319,11 +325,11 @@ def _explanations(config: SweepConfig, entries: list[dict[str, Any]]) -> list[st
 
 
 def _seeded_check(checks: dict[tuple[str, int], dict[str, Any]], arms: list[str]) -> list[str]:
-    """Return the seeded arm's standing: wins and losses, then per-problem feasibility and final IGD."""
+    """Return the seeded arm's standing: wins and losses, then per-problem feasibility and final IGD+."""
     pairs = [("interview", "cold"), ("seeded", "cold"), ("interview", "seeded")]
     lines = [
         "| optimizer, population | "
-        + " | ".join(f"{a} vs {b} (IGD, HV, eps)" for a, b in pairs)
+        + " | ".join(f"{a} vs {b} (IGD+, HV, eps)" for a, b in pairs)
         + " |",
         "|---|" + "---|" * len(pairs),
     ]
@@ -343,9 +349,9 @@ def _seeded_check(checks: dict[tuple[str, int], dict[str, Any]], arms: list[str]
     lines += [
         "",
         "Per problem, medians over seeds of the feasible share of the first generation and of "
-        "the final IGD, per arm (cold / interview / seeded).",
+        "the final IGD+, per arm (cold / interview / seeded).",
         "",
-        "| optimizer, population | problem | feasible share, generation 1 | final IGD |",
+        "| optimizer, population | problem | feasible share, generation 1 | final IGD+ |",
         "|---|---|---|---|",
     ]
     shown = [a for a in ("cold", "interview", "seeded") if a in arms]
@@ -355,7 +361,7 @@ def _seeded_check(checks: dict[tuple[str, int], dict[str, Any]], arms: list[str]
                 f"{np.nanmedian([v[0] for v in record[a]['feasible']]):.2f}" for a in shown
             )
             final = " / ".join(
-                f"{np.nanmedian([v[-1] for v in record[a]['igd']]):.3f}" for a in shown
+                f"{np.nanmedian([v[-1] for v in record[a]['igd_plus']]):.3f}" for a in shown
             )
             lines.append(
                 f"| {_label(ALGORITHM_LABELS, algorithm)}, {population} | "
@@ -444,14 +450,14 @@ def build_supplement(
         "## Head start and catch-up per indicator",
         "",
         f"Median over problems of the median head start of the {config.arms[1]} arm over "
-        "the cold start, in generations, and the share of seeds in which the cold start "
+        "the cold start, in the generations the cold start trails (needs after its first), and the share of seeds in which the cold start "
         "caught up within the budget, read on each indicator.",
         "",
         *_head_starts(results, config.arms[1]),
         "",
-        "## Final IGD per problem",
+        "## Final IGD+ per problem",
         "",
-        "Median and interquartile range over seeds of the final IGD, which shows the "
+        "Median and interquartile range over seeds of the final IGD+, which shows the "
         "repetitions on which a warm arm stalled.",
         "",
         *_final_spread(results, config.arms),

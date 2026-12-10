@@ -39,6 +39,7 @@ PROBLEM_LABELS = {
 }
 INDICATOR_LABELS = {
     "igd": "IGD (lower is better)",
+    "igd_plus": "IGD$^+$ (lower is better)",
     "hv": "hypervolume (higher is better)",
     "epsilon": "additive epsilon (lower is better)",
 }
@@ -84,9 +85,9 @@ def wins_table_latex(
     """Render the wins table as a LaTeX table.
 
     One row per optimizer and population; per comparison, wins and losses
-    on IGD, hypervolume and epsilon; then the median head start of the first
+    on IGD+, hypervolume and epsilon; then the median head start of the first
     warm arm over the reference arm in generations, and the percentage of
-    seeds in which the reference arm caught up on IGD within the budget.
+    seeds in which the reference arm caught up on IGD+ within the budget.
 
     Args:
         results: What `brbwarm.harness.report.load_results` returned.
@@ -120,7 +121,7 @@ def wins_table_latex(
         # A strut keeps the second header row clear of the rules above it.
         r"\rule{0pt}{2.4ex}"
         + " & "
-        + " & ".join("IGD & HV & $\\epsilon$" for _ in pairs)
+        + " & ".join("IGD$^+$ & HV & $\\epsilon$" for _ in pairs)
         + r" & head start & caught up \\",
         r"\hline",
     ]
@@ -130,9 +131,9 @@ def wins_table_latex(
             row = by_key[(algorithm, population, arm, other)]
             cells += [f"{row[f'{key}_wins']}/{row[f'{key}_losses']}" for key in INDICATORS]
         first = by_key[(algorithm, population, pairs[0][0], pairs[0][1])]
-        head = first["head_start_igd"]
-        caught = first["cold_caught_up_igd"]
-        cells.append("--" if not np.isfinite(head) else f"{head:.0f}")
+        head = first["head_start"]
+        caught = first["cold_caught_up"]
+        cells.append("--" if not np.isfinite(head) else f"{head:.1f}")
         cells.append("--" if not np.isfinite(caught) else f"{caught:.0%}".replace("%", r"\%"))
         lines.append(" & ".join(cells) + r" \\")
     lines += [r"\hline", r"\end{tabular}", r"\end{table}"]
@@ -162,7 +163,7 @@ def trajectory_figure(
         results: What `brbwarm.harness.report.load_results` returned.
         algorithm: The optimizer, or several in line-style order.
         population: The population size asked for.
-        indicator: One of `INDICATORS`.
+        indicator: One of `INDICATOR_LABELS`.
         arms: The arms to draw, in legend order.
         path: The file to write; the extension picks the format.
         against: The reference arm the title marks compare to.
@@ -185,8 +186,8 @@ def trajectory_figure(
     import matplotlib.pyplot as plt
     from matplotlib.ticker import FixedLocator, FormatStrFormatter, LinearLocator, MultipleLocator
 
-    if indicator not in INDICATORS:
-        raise ValueError(f"indicator must be one of {tuple(INDICATORS)}, got {indicator!r}.")
+    if indicator not in INDICATOR_LABELS:
+        raise ValueError(f"indicator must be one of {tuple(INDICATOR_LABELS)}, got {indicator!r}.")
     algorithms = [algorithm] if isinstance(algorithm, str) else list(algorithm)
     if len(algorithms) > len(STYLES):
         raise ValueError(f"At most {len(STYLES)} optimizers share a panel, got {len(algorithms)}.")

@@ -20,7 +20,29 @@ if TYPE_CHECKING:
     pass
 
 # The indicators a table reports, and whether lower is better.
-INDICATORS = {"igd": True, "hv": False, "epsilon": True}
+INDICATORS = {"igd_plus": True, "hv": False, "epsilon": True}
+# The indicator the head start and the catch-up are read on.
+HEAD_INDICATOR = "igd_plus"
+
+
+def head_start_generations(heads: list[int | None]) -> list[int]:
+    """Return the head starts in generations the cold start trails, one per seed that has one.
+
+    A sweep stores, per seed, the one-based generation at which the cold
+    start first reaches what the warm arm had in its first generation (its
+    initial population), or None when it never does within the budget. The
+    head start is one less: the generations the cold start needs after its
+    own first, zero when its initial population is already as good. Seeds
+    without a value are left out, so a median over the rest is a lower bound.
+
+    Args:
+        heads: The stored generations, one per seed.
+
+    Returns:
+        The head starts of the seeds that have one.
+    """
+    return [h - 1 for h in heads if h is not None]
+
 
 # Significance level of a win.
 ALPHA = 0.05
@@ -100,7 +122,7 @@ def wins_table(
     Returns:
         One row per configuration and pair with wins and losses per
         indicator, the median head start in generations, and the share of
-        seeds in which the cold arm caught up on IGD.
+        seeds in which the cold arm caught up, both on `HEAD_INDICATOR`.
     """
     rows = []
     for (algorithm, population), problems in results.items():
@@ -117,15 +139,15 @@ def wins_table(
                 row[f"{indicator}_wins"] = sum(s == 1 for s in signs)
                 row[f"{indicator}_losses"] = sum(s == -1 for s in signs)
             heads = [
-                np.median([h for h in record[arm]["head_igd"] if h] or [np.nan])
+                np.median(head_start_generations(record[arm][f"head_{HEAD_INDICATOR}"]) or [np.nan])
                 for record in problems.values()
             ]
             caught = [
-                np.mean([c is not None for c in record[arm]["catch_igd"]])
+                np.mean([c is not None for c in record[arm][f"catch_{HEAD_INDICATOR}"]])
                 for record in problems.values()
             ]
-            row["head_start_igd"] = float(np.nanmedian(heads)) if heads else float("nan")
-            row["cold_caught_up_igd"] = float(np.mean(caught)) if caught else float("nan")
+            row["head_start"] = float(np.nanmedian(heads)) if heads else float("nan")
+            row["cold_caught_up"] = float(np.mean(caught)) if caught else float("nan")
             rows.append(row)
     return rows
 
@@ -171,15 +193,15 @@ def tables_markdown(
     head = "#" * level
     lines = [f"{head} Wins and losses over problems", ""]
     lines.append(
-        "| optimizer | population | comparison | IGD | HV | epsilon | head start | cold caught up |"
+        "| optimizer | population | comparison | IGD+ | HV | epsilon | head start | cold caught up |"
     )
     lines.append("|---|---|---|---|---|---|---|---|")
     for row in wins_table(results, pairs):
         lines.append(
             f"| {row['algorithm']} | {row['population']} | {row['arm']} vs {row['against']} "
-            f"| {row['igd_wins']}/{row['igd_losses']} | {row['hv_wins']}/{row['hv_losses']} "
-            f"| {row['epsilon_wins']}/{row['epsilon_losses']} | {row['head_start_igd']:.0f} "
-            f"| {row['cold_caught_up_igd']:.2f} |"
+            f"| {row['igd_plus_wins']}/{row['igd_plus_losses']} | {row['hv_wins']}/{row['hv_losses']} "
+            f"| {row['epsilon_wins']}/{row['epsilon_losses']} | {row['head_start']:.1f} "
+            f"| {row['cold_caught_up']:.2f} |"
         )
     for (algorithm, population), problems in results.items():
         lines += ["", f"{head} Per problem, {algorithm} at population {population}", ""]
@@ -191,7 +213,7 @@ def tables_markdown(
     lines += [
         "",
         "Wins and losses are significant at five percent by a paired Wilcoxon test over seeds "
-        "on the final value; signs are IGD, hypervolume and epsilon in that order.",
+        "on the final value; signs are IGD+, hypervolume and epsilon in that order; head start and catch-up are read on IGD+.",
     ]
     return "\n".join(lines) + "\n"
 
@@ -234,7 +256,7 @@ def plot_trajectories(
     import matplotlib.pyplot as plt
 
     panels = [
-        ("igd", "IGD (lower is better)"),
+        ("igd_plus", "IGD+ (lower is better)"),
         ("hv", "hypervolume (higher is better)"),
         ("epsilon", "additive epsilon (lower is better)"),
         ("cover", "C(arm, cold) solid, C(cold, arm) dashed"),

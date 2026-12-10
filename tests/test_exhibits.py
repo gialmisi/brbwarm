@@ -19,10 +19,11 @@ def _record(seed: int, gap: float, generations: int = 6, seeds: int = 12) -> dic
         noise = 0.01 * generator.standard_normal((seeds, generations))
         base = np.linspace(0.5, 0.2, generations)[None, :]
         record[arm]["igd"] = (base - shift + noise).tolist()
+        record[arm]["igd_plus"] = (base - shift + noise).tolist()
         record[arm]["hv"] = (1.0 - base + shift + noise).tolist()
         record[arm]["epsilon"] = (base - shift + noise).tolist()
-        record[arm]["head_igd"] = [3] * seeds if arm != "cold" else [None] * seeds
-        record[arm]["catch_igd"] = (
+        record[arm]["head_igd_plus"] = [3] * seeds if arm != "cold" else [None] * seeds
+        record[arm]["catch_igd_plus"] = (
             [5 if i % 4 == 0 else None for i in range(seeds)] if arm != "cold" else [None] * seeds
         )
     return record
@@ -55,7 +56,8 @@ def test_the_table_counts_wins_per_configuration_and_names_the_optimizers(result
     assert nsga3.split(" & ")[1:4] == ["1/0", "1/0", "1/0"]
     assert ibea.split(" & ")[1:4] == ["1/1", "1/1", "1/1"]
     # Head start and caught-up share read off the first comparison.
-    assert nsga3.removesuffix(r" \\").split(" & ")[-2:] == ["3", r"25\%"]
+    # The fixture stores generation 3, a head start of two generations.
+    assert nsga3.removesuffix(r" \\").split(" & ")[-2:] == ["2.0", r"25\%"]
 
 
 def test_the_figure_draws_one_panel_per_problem_with_marks(results, tmp_path):
