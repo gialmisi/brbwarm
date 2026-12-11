@@ -1,5 +1,7 @@
 # brbwarm — warm-starting an EMO from an engineer's interview
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25051848.svg)](https://doi.org/10.5281/zenodo.25051848)
+
 A simulation study of population initialisation for evolutionary
 multiobjective optimisation. An engineer who has built things answers a
 structured interview about how a design problem behaves: which way each
